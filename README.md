@@ -7,6 +7,8 @@ most-studied SIMBAD objects in that field and a census of everything SIMBAD cata
 typed position is remembered as **Custom**, and every view is a URL you can share. It is one static
 page in HTML / CSS / vanilla JavaScript modules — no framework, no build step, no backend.
 
+Live at <https://samaa.selpha.com/>. How it is hosted and published: [`deploy/README.md`](deploy/README.md).
+
 ## Run
 
 ```

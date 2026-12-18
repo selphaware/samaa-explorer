@@ -13,6 +13,8 @@ const CUSTOM = 'custom'; // value of select#preset's first option
 const STORAGE_CUSTOM = 'samaa.custom'; // {ra, dec, fov}: the raw strings as typed
 const STORAGE_LAST = 'samaa.lastPreset'; // 'custom' or a preset id; only 'custom' is restored on load
 const LINK_KEYS = ['ra', 'dec', 'fov', 'hips'];
+// Lengths the scale bar may take, in arcseconds (1″ … 5°); the longest one within a quarter of the field is used.
+const SCALE_STEPS_ARCSEC = [1, 2, 5, 10, 20, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 18000];
 
 const $ = (selector) => document.querySelector(selector);
 const ui = {
@@ -28,6 +30,9 @@ const ui = {
   imagePanel: $('#image-panel'),
   image: $('#sky-image'),
   imageStatus: $('#image-status'),
+  overlay: $('#sky-overlay'),
+  scaleBar: $('#scale-bar'),
+  scaleLabel: $('#scale-label'),
   caption: $('#image-caption'),
   imageError: $('#image-error'),
   tablePanel: $('#table-panel'),
@@ -334,7 +339,9 @@ async function showImage(view) {
     imageObjectUrl = URL.createObjectURL(blob);
     await displayImage(imageObjectUrl, altText(view));
     setImageStatus('');
-    renderCaption(view);
+    const scale = scaleFor(fov);
+    showOverlay(scale);
+    renderCaption(view, scale);
   } catch (err) {
     clearImage();
     setImageStatus('No image');
@@ -363,6 +370,7 @@ function clearImage() {
   img.onerror = null;
   img.hidden = true;
   img.removeAttribute('src');
+  ui.overlay.hidden = true;
   if (imageObjectUrl) {
     URL.revokeObjectURL(imageObjectUrl);
     imageObjectUrl = null;
@@ -379,7 +387,24 @@ function altText({ ra, dec, fov, survey, target }) {
   return `${survey.label} survey image: ${where} RA ${deg(ra, 4)}°, Dec ${signedDeg(dec, 4)}°, ${fov}° field of view`;
 }
 
-function renderCaption({ ra, dec, fov, survey, target }) {
+// The cutout is square and `fov` is its width, so a bar of `length` spans length / fov of the frame.
+function scaleFor(fovDeg) {
+  const fovArcsec = fovDeg * 3600;
+  const length = SCALE_STEPS_ARCSEC.findLast((step) => step <= fovArcsec / 4) ?? SCALE_STEPS_ARCSEC[0];
+  let label = `${length}″`;
+  if (length >= 3600) label = `${length / 3600}°`;
+  else if (length >= 60) label = `${length / 60}′`;
+  return { fraction: length / fovArcsec, label };
+}
+
+// Marks over the image: centre reticle, scale bar and the N/E arrows (hips2fits draws north up, east left).
+function showOverlay({ fraction, label }) {
+  ui.scaleBar.style.width = `${(fraction * 100).toFixed(3)}%`;
+  ui.scaleLabel.textContent = label;
+  ui.overlay.hidden = false;
+}
+
+function renderCaption({ ra, dec, fov, survey, target }, scale) {
   const targetLine = line('caption-target', target ? `${target.label} · ` : 'Custom position');
   if (target) {
     const mainId = document.createElement('code');
@@ -396,6 +421,7 @@ function renderCaption({ ra, dec, fov, survey, target }) {
     surveyLine,
     line('caption-coords',
       `Centre RA ${deg(ra, 6)}°, Dec ${signedDeg(dec, 6)}° (ICRS) · FoV ${fov}° · ${IMAGE_SIZE_PX} × ${IMAGE_SIZE_PX} px, TAN`),
+    line('caption-orient', `North is up, east is left. The scale bar is ${scale.label} long.`),
     line('caption-credit', HIPS2FITS_CREDIT),
   );
 }
@@ -491,8 +517,8 @@ function objectRow(object) {
     idCell,
     typeCell,
     cell(object.nbref == null ? '—' : object.nbref.toLocaleString('en-US'), 'num'),
-    cell(object.ra == null ? '—' : deg(object.ra, 5), 'num'),
-    cell(object.dec == null ? '—' : signedDeg(object.dec, 5), 'num'),
+    cell(object.ra == null ? '—' : deg(object.ra, 5), 'num col-coord'),
+    cell(object.dec == null ? '—' : signedDeg(object.dec, 5), 'num col-coord'),
     cell(object.sepDeg == null ? '—' : (object.sepDeg * 60).toFixed(2), 'num'),
   );
   return tr;

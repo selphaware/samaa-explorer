@@ -4,15 +4,32 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Samaa Explorer</title>
-  <meta name="description" content="Survey image cutouts from CDS hips2fits and catalogued objects from SIMBAD for any patch of sky.">
-  <link rel="icon" href="data:,">
+  <meta name="description" content="Pick a place in the sky and see the real survey photograph of it, with the objects astronomers have catalogued there. Images from CDS hips2fits, catalogue from SIMBAD.">
+  <meta name="theme-color" content="#080d24">
+  <meta name="color-scheme" content="dark">
+  <link rel="canonical" href="https://samaa.selpha.com/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Samaa Explorer">
+  <meta property="og:title" content="Samaa Explorer">
+  <meta property="og:description" content="Pick a place in the sky and see the real survey photograph of it, with the objects astronomers have catalogued there.">
+  <meta property="og:url" content="https://samaa.selpha.com/">
+  <meta property="og:image" content="https://samaa.selpha.com/img/share.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/instrument-sans-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/marcellus-latin-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
   <div class="page">
     <header class="masthead">
-      <h1>Samaa Explorer</h1>
-      <p class="tagline">Survey image and catalogued objects for a patch of sky. Coordinates are ICRS, in decimal degrees.</p>
+      <div class="wordmark">
+        <h1>Samaa Explorer</h1>
+        <p class="wordmark-ar" lang="ar" dir="rtl">سماء</p>
+      </div>
+      <p class="tagline">Samaa is the Arabic word for sky. Pick a place in it to see the real survey photograph and everything astronomers have catalogued there.</p>
     </header>
 
     <form id="controls" class="controls" novalidate>
@@ -30,7 +47,7 @@
       </div>
       <div class="field field-coord">
         <label for="dec">Dec (°)</label>
-        <input id="dec" name="dec" type="text" inputmode="decimal" autocomplete="off" spellcheck="false">
+        <input id="dec" name="dec" type="text" inputmode="text" autocomplete="off" spellcheck="false">
       </div>
       <div class="field field-fov">
         <label for="fov">FoV (°)</label>
@@ -41,6 +58,7 @@
         <select id="survey" name="survey"></select>
       </div>
       <button id="explore" type="submit">Explore</button>
+      <p class="controls-hint">Coordinates are ICRS, in decimal degrees. FoV is the width of the image.</p>
       <p id="form-error" class="alert" role="alert"></p>
     </form>
 
@@ -54,6 +72,18 @@
           <div class="image-frame">
             <img id="sky-image" alt="" hidden>
             <p id="image-status" class="frame-status">Pick a preset or enter coordinates, then press Explore.</p>
+            <div id="sky-overlay" class="sky-overlay" aria-hidden="true" hidden>
+              <span class="reticle"></span>
+              <span class="scale">
+                <span id="scale-bar" class="scale-bar"></span>
+                <span id="scale-label" class="scale-label"></span>
+              </span>
+              <svg class="compass" viewBox="0 0 64 64" width="64" height="64" focusable="false">
+                <path d="M52 54V18M52 18l-4 7M52 18l4 7M52 54H16M16 54l7-4M16 54l7 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                <text x="52" y="12" text-anchor="middle">N</text>
+                <text x="8" y="58" text-anchor="middle">E</text>
+              </svg>
+            </div>
           </div>
           <figcaption id="image-caption" class="caption"></figcaption>
         </figure>
@@ -83,8 +113,8 @@
                 <th scope="col">main_id</th>
                 <th scope="col">Type</th>
                 <th scope="col" id="col-refs" class="num" aria-sort="descending">Refs</th>
-                <th scope="col" class="num">RA (°)</th>
-                <th scope="col" class="num">Dec (°)</th>
+                <th scope="col" class="num col-coord">RA (°)</th>
+                <th scope="col" class="num col-coord">Dec (°)</th>
                 <th scope="col" id="col-sep" class="num">Sep (′)</th>
               </tr>
             </thead>
@@ -97,6 +127,7 @@
     <footer class="credits">
       <p>This research made use of hips2fits, a service provided by CDS.</p>
       <p>This research has made use of the SIMBAD database, operated at CDS, Strasbourg, France (Wenger et al. 2000, A&amp;AS 143, 9).</p>
+      <p class="credits-home">Samaa Explorer is part of the <a href="https://selpha.com/">SelphaWare lab</a>. The <a href="https://github.com/selphaware/samaa-explorer" rel="noopener">source is on GitHub</a>.</p>
     </footer>
   </div>
 

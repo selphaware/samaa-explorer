@@ -1,0 +1,63 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  samaa.selpha.com - role that GitHub Actions in selphaware/samaa-explorer assumes to publish
+  the site (stack name samaa-selpha-ci, eu-west-2). It can write the site bucket and invalidate
+  the site's CloudFront cache, and nothing else: no infrastructure, no IAM, no other bucket.
+  No keys are stored anywhere; GitHub exchanges a short-lived token for one-hour credentials.
+
+Parameters:
+  DistributionId:
+    Type: String
+    Description: Output DistributionId of the samaa-selpha stack.
+
+Resources:
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: samaa-selpha-github-deploy
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                # Only workflow runs on these branches of this repository, in both spellings of
+                # the subject claim (with and without the immutable owner/repo ids).
+                token.actions.githubusercontent.com:sub:
+                  - repo:selphaware/samaa-explorer:ref:refs/heads/main
+                  - repo:selphaware@40078386/samaa-explorer@1423329059:ref:refs/heads/main
+                  - repo:selphaware/samaa-explorer:ref:refs/heads/productionise-samaa-selpha
+                  - repo:selphaware@40078386/samaa-explorer@1423329059:ref:refs/heads/productionise-samaa-selpha
+      Policies:
+        - PolicyName: publish-samaa-selpha
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadStackOutputs
+                Effect: Allow
+                Action: cloudformation:DescribeStacks
+                Resource: !Sub arn:aws:cloudformation:eu-west-2:${AWS::AccountId}:stack/samaa-selpha/*
+              - Sid: ListSite
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !Sub arn:aws:s3:::samaa-selpha-site-${AWS::AccountId}
+              - Sid: WriteSite
+                Effect: Allow
+                Action: [s3:PutObject, s3:DeleteObject]
+                Resource: !Sub arn:aws:s3:::samaa-selpha-site-${AWS::AccountId}/*
+              - Sid: InvalidateCache
+                Effect: Allow
+                Action: cloudfront:CreateInvalidation
+                Resource: !Sub arn:aws:cloudfront::${AWS::AccountId}:distribution/${DistributionId}
+      Tags:
+        - Key: project
+          Value: samaa-selpha
+
+Outputs:
+  DeployRoleArn:
+    Value: !GetAtt DeployRole.Arn
