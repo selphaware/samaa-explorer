@@ -41,6 +41,11 @@ touches `app/`: it runs the gate (`verify/smoke_test.py`, live against hips2fits
 GitHub runner and, only on `GATE PASS`, runs `deploy/publish.py`. A failing gate or an unreachable
 CDS service publishes nothing; re-run the workflow from the Actions tab when the service is back.
 
+When a CDS service is down the gate cannot run at all (exit 3, HARNESS ERROR). To publish anyway,
+start the workflow by hand with `publish_during_outage` ticked, or put `[publish-during-outage]`
+in the commit message. That publishes code the gate has not checked, so use it knowingly. A real
+gate failure (exit 1) blocks whatever you ask.
+
 The workflow signs in to AWS as `samaa-selpha-github-deploy` (stack `samaa-selpha-ci`, template
 `ci.yaml`). That role can write the site bucket and invalidate the site's cache, and nothing else,
 and only workflow runs of this repository on the listed branches can assume it. No AWS keys are
