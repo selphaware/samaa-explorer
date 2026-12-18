@@ -49,9 +49,10 @@ gate failure (exit 1) blocks whatever you ask.
 The workflow signs in to AWS as `samaa-selpha-github-deploy` (stack `samaa-selpha-ci`, template
 `ci.yaml`). That role can write the site bucket and invalidate the site's cache, and nothing else,
 and only workflow runs of this repository on the listed branches can assume it. No AWS keys are
-stored in GitHub. The role's ARN is read from the repository variable `AWS_DEPLOY_ROLE_ARN`, so the
-AWS account id is not written anywhere in this repository; if the variable is missing the workflow
-still runs the gate and then says that nothing was published.
+stored in GitHub. The role's ARN is read from the repository secret `AWS_DEPLOY_ROLE_ARN`, so the
+AWS account id is not written anywhere in this repository and is masked in the workflow logs (a
+plain variable would be printed there); if the secret is missing the workflow still runs the gate
+and then says that nothing was published.
 
 `deploy/publish.py` uploads every file under `app/` with a pinned `Content-Type` and
 `Cache-Control`, removes files that no longer exist, and invalidates the CloudFront cache. It can
