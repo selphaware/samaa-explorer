@@ -1,0 +1,30 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  samaa.selpha.com - TLS certificate for the CloudFront distribution. CloudFront only
+  accepts certificates from us-east-1, so this stack lives there (stack name samaa-selpha-cert).
+
+Parameters:
+  DomainName:
+    Type: String
+    Default: samaa.selpha.com
+  HostedZoneId:
+    Type: String
+    Default: Z3NGNACOLNYLJ
+    Description: Route 53 hosted zone of selpha.com; the validation record is created in it.
+
+Resources:
+  Certificate:
+    Type: AWS::CertificateManager::Certificate
+    Properties:
+      DomainName: !Ref DomainName
+      ValidationMethod: DNS
+      DomainValidationOptions:
+        - DomainName: !Ref DomainName
+          HostedZoneId: !Ref HostedZoneId
+      Tags:
+        - Key: project
+          Value: samaa-selpha
+
+Outputs:
+  CertificateArn:
+    Value: !Ref Certificate

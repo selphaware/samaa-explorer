@@ -1,23 +1,54 @@
-/* Samaa Explorer — light, quiet, data-first. */
+/* Samaa Explorer — lapis night and gold leaf: the palette of a medieval star atlas, with the survey
+   image mounted like a plate in a brass instrument. One theme (dark); data stays the loudest thing. */
+
+@font-face {
+  font-family: "Marcellus";
+  src: url("../fonts/marcellus-latin-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("../fonts/instrument-sans-latin-wght.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Reem Kufi";
+  src: url("../fonts/reem-kufi-arabic-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+FB50-FDFF, U+FE70-FEFC;
+}
 
 :root {
-  color-scheme: light;
-  --bg: #fafbfc;
-  --surface: #ffffff;
-  --text: #1f2328;
-  --muted: #5d6670;
-  --rule: #dfe3e7;
-  --rule-strong: #c3c9cf;
-  --head: #f2f4f6;
-  --zebra: #f8f9fa;
-  --frame: #eef0f2;
-  --accent: #3d5b7d;
-  --accent-strong: #2f4864;
-  --error: #9a2b2b;
-  --error-bg: #fcf3f3;
-  --error-rule: #ebcaca;
-  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color-scheme: dark;
+  --night: #080d24;
+  --lapis: #0e1638;
+  --surface: #131d47;
+  --raised: #1a2658;
+  --rule: #263366;
+  --rule-strong: #3d4d8a;
+  --vellum: #ece6d6;
+  --muted: #a3acc9;
+  --gold: #d8b25f;
+  --gold-bright: #f0cf85;
+  --gold-dim: #8f7a4a;
+  --star: #a9cdf5;
+  --error: #ffb9ab;
+  --error-bg: #3a1624;
+  --error-rule: #7d3243;
+  --display: "Marcellus", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --sans: "Instrument Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", Consolas, "Liberation Mono", Menlo, monospace;
+  --kufi: "Reem Kufi", "Noto Kufi Arabic", "Geeza Pro", "Segoe UI", Tahoma, sans-serif;
+  --control-h: 40px;
+  --frame-pad: 14px;
 }
 
 *,
@@ -32,28 +63,46 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  background: var(--night);
 }
 
+/* The sky behind the page: a sparse, still field of faint stars over a lapis wash. Drawn once, never animated. */
 body {
   margin: 0;
-  background: var(--bg);
-  color: var(--text);
+  min-height: 100vh;
+  background-color: var(--night);
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='520' height='520'%3E%3Cg fill='%23ece6d6'%3E%3Ccircle cx='31' cy='47' r='.9' opacity='.55'/%3E%3Ccircle cx='118' cy='203' r='.6' opacity='.4'/%3E%3Ccircle cx='205' cy='88' r='1.1' opacity='.6'/%3E%3Ccircle cx='287' cy='331' r='.7' opacity='.45'/%3E%3Ccircle cx='372' cy='142' r='.6' opacity='.35'/%3E%3Ccircle cx='455' cy='412' r='1' opacity='.5'/%3E%3Ccircle cx='66' cy='389' r='.7' opacity='.4'/%3E%3Ccircle cx='160' cy='470' r='.6' opacity='.35'/%3E%3Ccircle cx='331' cy='489' r='.8' opacity='.45'/%3E%3Ccircle cx='489' cy='61' r='.7' opacity='.4'/%3E%3Ccircle cx='418' cy='260' r='.6' opacity='.3'/%3E%3Ccircle cx='242' cy='236' r='.6' opacity='.3'/%3E%3Ccircle cx='96' cy='121' r='.5' opacity='.3'/%3E%3Ccircle cx='500' cy='330' r='.5' opacity='.3'/%3E%3C/g%3E%3Cg fill='%23d8b25f'%3E%3Ccircle cx='143' cy='312' r='1.2' opacity='.5'/%3E%3Ccircle cx='398' cy='37' r='1' opacity='.45'/%3E%3Ccircle cx='23' cy='263' r='.8' opacity='.4'/%3E%3C/g%3E%3C/svg%3E"),
+    radial-gradient(120% 70% at 85% -10%, #1b2a66 0%, rgba(27, 42, 102, 0) 60%),
+    linear-gradient(180deg, var(--lapis) 0%, var(--night) 70%);
+  background-attachment: fixed, fixed, fixed;
+  color: var(--vellum);
   font: 15px/1.5 var(--sans);
 }
 
 .page {
   max-width: 1680px;
   margin: 0 auto;
-  padding: 0 24px;
+  padding: 0 28px;
 }
 
 a {
-  color: var(--accent);
+  color: var(--star);
+  text-underline-offset: 2px;
+}
+
+a:hover {
+  color: #d3e6fb;
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--gold-bright);
   outline-offset: 2px;
+}
+
+::selection {
+  background: var(--gold);
+  color: var(--night);
 }
 
 /* ---- header ---- */
@@ -61,22 +110,42 @@ a {
 .masthead {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 16px;
-  padding: 18px 0 12px;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px 40px;
+  padding: 30px 0 20px;
   border-bottom: 1px solid var(--rule);
+}
+
+/* The name twice: Latin capitals as engraved on an instrument, and the Arabic word it comes from. */
+.wordmark {
+  display: flex;
+  align-items: baseline;
+  gap: 18px;
 }
 
 .masthead h1 {
   margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-family: var(--display);
+  font-size: clamp(30px, 4.4vw, 50px);
+  font-weight: 400;
+  line-height: 1.05;
+  letter-spacing: 0.01em;
+}
+
+.wordmark-ar {
+  margin: 0;
+  font-family: var(--kufi);
+  font-size: clamp(26px, 3.6vw, 42px);
+  line-height: 1;
+  color: var(--gold);
 }
 
 .tagline {
   margin: 0;
-  font-size: 13px;
+  max-width: 44ch;
+  font-size: 14.5px;
+  line-height: 1.5;
   color: var(--muted);
 }
 
@@ -87,22 +156,20 @@ a {
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 12px 16px;
-  padding: 16px 0;
-  border-bottom: 1px solid var(--rule);
+  padding: 20px 0 16px;
 }
 
 .field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
 
 .field label,
 .sort-control label {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--muted);
-  letter-spacing: 0.02em;
 }
 
 input,
@@ -113,12 +180,12 @@ button {
 
 input,
 select {
-  height: 36px;
-  padding: 0 10px;
+  height: var(--control-h);
+  padding: 0 11px;
   border: 1px solid var(--rule-strong);
-  border-radius: 4px;
-  background: var(--surface);
-  color: var(--text);
+  border-radius: 3px;
+  background: var(--lapis);
+  color: var(--vellum);
 }
 
 select {
@@ -127,22 +194,30 @@ select {
 
 input:hover,
 select:hover {
-  border-color: var(--muted);
+  border-color: var(--gold-dim);
+}
+
+input:focus-visible,
+select:focus-visible {
+  border-color: var(--gold);
 }
 
 .field-preset input,
 .field-preset select {
-  width: 14rem;
+  width: 16rem;
 }
 
 /* The filter sits directly above the select it narrows, a step quieter than the select itself. */
 #preset-filter {
-  height: 30px;
+  height: 32px;
   font-size: 13px;
+  background: transparent;
+  border-color: var(--rule);
 }
 
 #preset-filter::placeholder {
   color: var(--muted);
+  opacity: 0.85;
 }
 
 .field-survey select {
@@ -170,29 +245,42 @@ input[aria-invalid="true"] {
 }
 
 #explore {
-  height: 36px;
-  min-width: 7.5rem;
-  padding: 0 20px;
-  border: 1px solid var(--accent);
-  border-radius: 4px;
-  background: var(--accent);
-  color: #fff;
-  font-weight: 600;
+  height: var(--control-h);
+  min-width: 8.5rem;
+  padding: 0 24px;
+  border: 1px solid var(--gold);
+  border-radius: 3px;
+  background: var(--gold);
+  color: var(--night);
+  font-weight: 700;
+  letter-spacing: 0.02em;
   cursor: pointer;
 }
 
 #explore:hover {
-  background: var(--accent-strong);
-  border-color: var(--accent-strong);
+  background: var(--gold-bright);
+  border-color: var(--gold-bright);
+}
+
+#explore:active {
+  transform: translateY(1px);
 }
 
 /* Disabled reads as disabled without colour: dashed outline, no fill, label changes to "Loading…". */
 #explore:disabled {
   border-style: dashed;
-  border-color: var(--rule-strong);
+  border-color: var(--gold-dim);
   background: transparent;
   color: var(--muted);
   cursor: progress;
+  transform: none;
+}
+
+.controls-hint {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
 }
 
 .controls .alert {
@@ -203,9 +291,10 @@ input[aria-invalid="true"] {
 
 .alert {
   margin: 0;
-  padding: 8px 12px;
+  padding: 9px 12px;
   border: 1px solid var(--error-rule);
-  border-radius: 4px;
+  border-left-width: 3px;
+  border-radius: 3px;
   background: var(--error-bg);
   color: var(--error);
   font-size: 14px;
@@ -220,8 +309,8 @@ input[aria-invalid="true"] {
 .workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 24px;
-  padding: 20px 0 24px;
+  gap: 28px;
+  padding: 8px 0 28px;
 }
 
 .panel {
@@ -244,19 +333,19 @@ input[aria-invalid="true"] {
 .panel-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   gap: 4px 12px;
-  min-height: 20px;
+  min-height: 30px;
 }
 
 .panel-title {
   margin: 0;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--muted);
+  font-family: var(--display);
+  font-size: 20px;
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--vellum);
 }
 
 .panel-tools {
@@ -266,20 +355,45 @@ input[aria-invalid="true"] {
   gap: 6px 16px;
 }
 
-/* ---- image ---- */
+/* ---- image: a survey plate in its holder ---- */
 
 .image-figure {
   margin: 0;
   max-width: 800px;
 }
 
+/* The margin around the plate is graduated in tenths (long ticks) and fiftieths (short ticks) of the
+   field of view, so a position on the image can be read off against the frame. */
 .image-frame {
+  --tick: var(--gold-dim);
+  --span: calc(100% - 2 * var(--frame-pad));
   position: relative;
   width: 100%;
   aspect-ratio: 1 / 1;
-  border: 1px solid var(--rule);
-  background: var(--frame);
-  overflow: hidden;
+  padding: var(--frame-pad);
+  border: 1px solid var(--gold-dim);
+  background-color: var(--night);
+  background-image:
+    repeating-linear-gradient(to right, var(--tick) 0 1px, transparent 1px 10%),
+    repeating-linear-gradient(to right, var(--tick) 0 1px, transparent 1px 2%),
+    repeating-linear-gradient(to right, var(--tick) 0 1px, transparent 1px 10%),
+    repeating-linear-gradient(to right, var(--tick) 0 1px, transparent 1px 2%),
+    repeating-linear-gradient(to bottom, var(--tick) 0 1px, transparent 1px 10%),
+    repeating-linear-gradient(to bottom, var(--tick) 0 1px, transparent 1px 2%),
+    repeating-linear-gradient(to bottom, var(--tick) 0 1px, transparent 1px 10%),
+    repeating-linear-gradient(to bottom, var(--tick) 0 1px, transparent 1px 2%);
+  background-repeat: no-repeat;
+  background-size:
+    var(--span) 9px, var(--span) 4px,
+    var(--span) 9px, var(--span) 4px,
+    9px var(--span), 4px var(--span),
+    9px var(--span), 4px var(--span);
+  background-position:
+    left var(--frame-pad) top 3px, left var(--frame-pad) top 8px,
+    left var(--frame-pad) bottom 3px, left var(--frame-pad) bottom 8px,
+    left 3px top var(--frame-pad), left 8px top var(--frame-pad),
+    right 3px top var(--frame-pad), right 8px top var(--frame-pad);
+  box-shadow: 0 0 0 1px var(--night), 0 0 0 2px var(--rule), 0 24px 60px -30px rgba(0, 0, 0, 0.9);
 }
 
 #sky-image {
@@ -287,41 +401,144 @@ input[aria-invalid="true"] {
   width: 100%;
   height: 100%;
   object-fit: contain;
+  background: #000;
+  animation: develop 0.5s ease-out both;
 }
 
+@keyframes develop {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Empty and loading states: the rings of an instrument waiting for a target. */
 .frame-status {
   position: absolute;
-  inset: 0;
+  inset: var(--frame-pad);
   display: grid;
   place-items: center;
   margin: 0;
-  padding: 24px;
+  padding: 24px 18%;
+  background:
+    radial-gradient(circle at center, transparent 0 27.6%, var(--rule) 27.6% 27.9%, transparent 27.9% 41.6%, var(--rule) 41.6% 41.9%, transparent 41.9% 55.6%, var(--rule) 55.6% 55.9%, transparent 55.9%),
+    radial-gradient(circle at center, #121c46 0%, var(--night) 70%);
   color: var(--muted);
-  font-size: 14px;
+  font-size: 14.5px;
   text-align: center;
+}
+
+.image-panel[aria-busy="true"] .frame-status {
+  color: var(--gold);
+  animation: exposing 1.6s ease-in-out infinite alternate;
+}
+
+@keyframes exposing {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Marks drawn over the plate: centre reticle, scale bar, orientation. Never intercept the pointer. */
+.sky-overlay {
+  position: absolute;
+  inset: var(--frame-pad);
+  pointer-events: none;
+  color: var(--gold-bright);
+}
+
+.reticle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 76px;
+  height: 76px;
+  transform: translate(-50%, -50%);
+  background:
+    linear-gradient(to right, currentColor 0 26px, transparent 26px 50px, currentColor 50px) center / 100% 1px no-repeat,
+    linear-gradient(to bottom, currentColor 0 26px, transparent 26px 50px, currentColor 50px) center / 1px 100% no-repeat;
+  opacity: 0.8;
+  filter: drop-shadow(0 0 1px #000);
+}
+
+/* Spans the full image width so the bar's percentage width is a fraction of the field of view. */
+.scale {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.scale-bar,
+.scale-label {
+  margin-left: 14px;
+}
+
+.scale-bar {
+  display: block;
+  height: 7px;
+  min-width: 12px;
+  border: 1px solid currentColor;
+  border-top: 0;
+  filter: drop-shadow(0 0 1px #000);
+}
+
+.scale-label,
+.compass text {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.scale-label {
+  text-shadow: 0 0 3px #000, 0 0 1px #000;
+}
+
+.compass {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  filter: drop-shadow(0 0 1px #000);
+}
+
+.compass text {
+  fill: currentColor;
+  stroke: none;
 }
 
 .caption {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  margin-top: 8px;
+  gap: 3px;
+  margin-top: 14px;
   font-size: 12.5px;
   color: var(--muted);
 }
 
 .caption-target {
-  color: var(--text);
-  font-weight: 600;
+  font-family: var(--display);
+  font-size: 19px;
+  line-height: 1.25;
+  color: var(--vellum);
 }
 
 .caption-survey {
-  color: var(--text);
+  color: var(--vellum);
 }
 
 /* SIMBAD ids pad with runs of spaces ("M  31"); show them as SIMBAD writes them. */
 .caption .simbad-id {
-  font-weight: 400;
+  font-size: 13px;
+  color: var(--gold);
   white-space: pre;
 }
 
@@ -330,6 +547,10 @@ input[aria-invalid="true"] {
   font-family: var(--mono);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+
+.caption-coords {
+  overflow-wrap: anywhere;
 }
 
 /* ---- objects panel head: row count + sort ---- */
@@ -348,7 +569,7 @@ input[aria-invalid="true"] {
 }
 
 .sort-control select {
-  height: 30px;
+  height: 32px;
   font-size: 13px;
 }
 
@@ -360,8 +581,8 @@ input[aria-invalid="true"] {
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 12.5px;
-  line-height: 1.6;
+  font-size: 13px;
+  line-height: 1.7;
 }
 
 .census:empty {
@@ -375,12 +596,12 @@ input[aria-invalid="true"] {
 /* Trailing separator, so a wrapped line never starts with a dot. */
 .census li:not(:last-child)::after {
   content: "·";
-  margin: 0 7px;
-  color: var(--muted);
+  margin: 0 8px;
+  color: var(--gold-dim);
 }
 
 .census-count {
-  color: var(--muted);
+  color: var(--gold);
   font-variant-numeric: tabular-nums;
 }
 
@@ -392,11 +613,16 @@ input[aria-invalid="true"] {
 
 .table-status {
   margin: 0;
-  padding: 10px 12px;
+  padding: 12px 14px;
   border: 1px dashed var(--rule-strong);
-  border-radius: 4px;
+  border-radius: 3px;
   color: var(--muted);
   font-size: 14px;
+}
+
+.table-panel[aria-busy="true"] .table-status {
+  color: var(--gold);
+  border-color: var(--gold-dim);
 }
 
 .table-scroll {
@@ -405,7 +631,8 @@ input[aria-invalid="true"] {
   max-height: 70vh;
   overflow: auto;
   border: 1px solid var(--rule);
-  background: var(--surface);
+  background: rgba(14, 22, 56, 0.72);
+  scrollbar-color: var(--rule-strong) transparent;
 }
 
 #objects-table {
@@ -419,11 +646,11 @@ input[aria-invalid="true"] {
   position: sticky;
   top: 0;
   z-index: 1;
-  padding: 8px 10px;
+  padding: 9px 10px;
   border-bottom: 1px solid var(--rule-strong);
-  background: var(--head);
+  background: var(--surface);
   color: var(--muted);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   text-align: left;
   white-space: nowrap;
@@ -431,12 +658,12 @@ input[aria-invalid="true"] {
 
 /* The active sort column: a direction mark next to the label (aria-sort carries it for AT). */
 #objects-table thead th[aria-sort] {
-  color: var(--text);
+  color: var(--gold-bright);
 }
 
 #objects-table thead th[aria-sort]::after {
   margin-left: 3px;
-  color: var(--accent);
+  color: var(--gold);
 }
 
 #objects-table thead th[aria-sort="descending"]::after {
@@ -448,17 +675,17 @@ input[aria-invalid="true"] {
 }
 
 #objects-table td {
-  padding: 5px 8px;
-  border-bottom: 1px solid var(--frame);
+  padding: 6px 10px;
+  border-bottom: 1px solid rgba(38, 51, 102, 0.6);
   vertical-align: baseline;
 }
 
 #objects-table tbody tr:nth-child(even) td {
-  background: var(--zebra);
+  background: rgba(26, 38, 88, 0.28);
 }
 
 #objects-table tbody tr:hover td {
-  background: #eef2f7;
+  background: var(--raised);
 }
 
 #objects-table th.num {
@@ -485,19 +712,25 @@ input[aria-invalid="true"] {
 
 .col-type {
   min-width: 7rem;
+  color: #d5d2c8;
 }
 
 /* ---- footer ---- */
 
 .credits {
-  padding: 14px 0 28px;
+  padding: 16px 0 34px;
   border-top: 1px solid var(--rule);
   color: var(--muted);
   font-size: 12.5px;
 }
 
 .credits p {
-  margin: 2px 0;
+  margin: 3px 0;
+  max-width: 96ch;
+}
+
+.credits-home {
+  padding-top: 8px;
 }
 
 /* ---- layout: two columns from ~900 px, image left, table filling the rest ---- */
@@ -517,37 +750,140 @@ input[aria-invalid="true"] {
   }
 }
 
-@media (max-width: 599px) {
+/* ---- phones: one column, thumb-sized controls, the table trimmed to what fits ---- */
+
+@media (max-width: 699px) {
+  :root {
+    --control-h: 46px;
+    --frame-pad: 11px;
+  }
+
   .page {
     padding: 0 16px;
   }
 
-  .field-preset,
-  .field-survey {
-    flex: 1 1 100%;
+  .masthead {
+    padding: 22px 0 16px;
   }
 
-  .field-preset input,
-  .field-preset select,
-  .field-survey select {
+  .wordmark {
     width: 100%;
+    justify-content: space-between;
   }
 
-  .field-coord,
-  .field-fov {
-    flex: 1 1 6rem;
+  .tagline {
+    max-width: none;
   }
 
+  /* 16 px keeps iOS from zooming the page when a field takes focus. */
+  input,
+  select,
   .field-coord input,
-  .field-fov input {
+  .field-fov input,
+  #preset-filter,
+  .sort-control select {
+    font-size: 16px;
+  }
+
+  #preset-filter,
+  .sort-control select {
+    height: 40px;
+  }
+
+  /* Preset / RA + Dec / FoV + survey / Explore: the two long coordinates get half the width each. */
+  .controls {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .field-preset,
+  #explore,
+  .controls-hint,
+  .controls .alert {
+    grid-column: 1 / -1;
+  }
+
+  .field-coord {
+    grid-column: span 3;
+  }
+
+  .field-fov {
+    grid-column: span 2;
+  }
+
+  .field-survey {
+    grid-column: span 4;
+  }
+
+  .field input,
+  .field select {
     width: 100%;
   }
 
   #explore {
-    flex: 1 1 100%;
+    font-size: 16px;
+  }
+
+  .workspace {
+    gap: 30px;
+  }
+
+  .reticle {
+    width: 60px;
+    height: 60px;
+    background:
+      linear-gradient(to right, currentColor 0 20px, transparent 20px 40px, currentColor 40px) center / 100% 1px no-repeat,
+      linear-gradient(to bottom, currentColor 0 20px, transparent 20px 40px, currentColor 40px) center / 1px 100% no-repeat;
+  }
+
+  .compass {
+    width: 52px;
+    height: 52px;
   }
 
   .census li {
     white-space: normal;
   }
+
+  /* Each object's own RA/Dec gives way on a phone; name, type, references and distance stay. */
+  #objects-table .col-coord {
+    display: none;
+  }
+
+  #objects-table td,
+  #objects-table thead th {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  .col-type {
+    min-width: 0;
+  }
+
+  .table-scroll {
+    max-height: 75vh;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #sky-image,
+  .image-panel[aria-busy="true"] .frame-status {
+    animation: none;
+  }
+
+  #explore:active {
+    transform: none;
+  }
+}
+
+/* ---- 404 page ---- */
+
+.not-found {
+  padding: 56px 0 96px;
+  max-width: 60ch;
+}
+
+.not-found p {
+  color: var(--muted);
 }

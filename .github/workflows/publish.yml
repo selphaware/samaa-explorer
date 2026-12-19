@@ -1,0 +1,91 @@
+name: Verify and publish samaa.selpha.com
+
+# Every push to main that touches the site runs the project's gate (verify/smoke_test.py, live
+# against hips2fits and SIMBAD) on a GitHub runner and, only if it prints GATE PASS, publishes
+# app/ to the site bucket. A failing gate or an unreachable CDS service publishes nothing.
+#
+# One deliberate exception, for when a CDS service is down and the gate cannot run at all (it
+# exits 3, HARNESS ERROR): a run that asks for it publishes anyway. Ask either by ticking
+# "publish_during_outage" when starting the workflow by hand, or by putting
+# [publish-during-outage] in the commit message. A real gate failure (exit 1) always blocks.
+
+on:
+  push:
+    branches: [main, productionise-samaa-selpha]
+    paths:
+      - "app/**"
+      - "verify/**"
+      - "deploy/publish.py"
+      - ".github/workflows/publish.yml"
+  workflow_dispatch:
+    inputs:
+      publish_during_outage:
+        description: Publish even if the gate cannot run because a CDS service is down (exit 3). A real gate failure still blocks.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write # lets the job trade a short-lived GitHub token for AWS credentials; no stored keys
+
+concurrency:
+  group: publish-samaa
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      HAVE_ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN != '' }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install the gate's browser
+        run: |
+          python -m pip install playwright==1.64.0
+          python -m playwright install --with-deps chromium
+
+      - name: Gate
+        env:
+          ALLOW_OUTAGE: ${{ inputs.publish_during_outage == true || contains(github.event.head_commit.message, '[publish-during-outage]') }}
+        run: |
+          set +e
+          python verify/smoke_test.py app/index.html
+          code=$?
+          if [ "$code" = "3" ] && [ "$ALLOW_OUTAGE" = "true" ]; then
+            echo "::warning::The gate could not run (exit 3: a CDS service is down). Publishing unverified because this run asked for it."
+            exit 0
+          fi
+          exit $code
+
+      - name: Keep the gate's screenshots and request log
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: gate-artifacts
+          path: verify/artifacts/
+          if-no-files-found: ignore
+
+      # The role's ARN is a repository SECRET (Settings > Secrets and variables > Actions > Secrets),
+      # not a variable: GitHub prints every action input in the log, and only secrets are masked
+      # there. That keeps the AWS account id out of this public repository and out of its logs.
+      - name: Sign in to AWS as the deploy-only role
+        if: env.HAVE_ROLE == 'true'
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-west-2
+          mask-aws-account-id: true
+
+      - name: Publish
+        if: env.HAVE_ROLE == 'true'
+        run: python deploy/publish.py
+
+      - name: Not published
+        if: env.HAVE_ROLE != 'true'
+        run: echo "::warning::Nothing was published - the repository secret AWS_DEPLOY_ROLE_ARN is not set."
