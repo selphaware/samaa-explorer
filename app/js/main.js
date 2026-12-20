@@ -4,6 +4,7 @@
 import { loadPresets, DEFAULT_PRESET_ID } from './presets.js';
 import { SURVEYS, DEFAULT_SURVEY, CREDIT as HIPS2FITS_CREDIT, fetchCutout } from './services/hips2fits.js';
 import { coneSearch, fieldCensus } from './services/simbad.js';
+import { createSkyMap } from './skymap.js';
 
 const IMAGE_SIZE_PX = 800;
 const TABLE_LIMIT = 200;
@@ -28,6 +29,8 @@ const ui = {
   explore: $('#explore'),
   formError: $('#form-error'),
   imagePanel: $('#image-panel'),
+  viewMap: $('#view-map'),
+  viewImage: $('#view-image'),
   image: $('#sky-image'),
   imageStatus: $('#image-status'),
   overlay: $('#sky-overlay'),
@@ -69,6 +72,7 @@ let library = { presets: [], byId: new Map(), categories: [] };
 let libraryProblem = ''; // stays in #form-error next to any validation message
 let presetSearchText = new Map(); // preset id → "label\nmain_id", lower-cased, for the filter
 let customSet = readStoredCustom();
+const skymap = startSkyMap(); // null if the map could not start; the form works without it
 
 // ---- setup ----
 
@@ -93,9 +97,13 @@ for (const { key } of FIELDS) {
   ui[key].addEventListener('input', () => {
     ui[key].removeAttribute('aria-invalid');
     rememberCustom();
+    syncMap();
   });
 }
 ui.sort.addEventListener('change', renderObjects);
+ui.viewMap.addEventListener('click', () => setView('map'));
+ui.viewImage.addEventListener('click', () => setView('image'));
+setView(skymap ? 'map' : 'image');
 
 start();
 
@@ -132,6 +140,7 @@ function renderPresetOptions({ presets, categories }) {
   for (const preset of presets) groups.get(preset.category).append(new Option(preset.label, preset.id));
   presetSearchText = new Map(presets.map((p) => [p.id, `${p.label}\n${p.main_id}`.toLowerCase()]));
   ui.preset.append(...groups.values());
+  skymap?.setPresets(presets);
 }
 
 function applyDefaultSelection() {
@@ -147,7 +156,8 @@ function applyDefaultSelection() {
 
 // #preset change handler, also used on load. Idempotent: Playwright's select_option fires `change`
 // even for the option already selected. Fills the inputs only; the survey is left alone.
-function applySelection() {
+// The map flies to a preset the user picks from the list, and jumps there otherwise.
+function applySelection(event) {
   const value = ui.preset.value;
   if (value === CUSTOM) {
     if (customSet) fillInputs(customSet);
@@ -157,6 +167,7 @@ function applySelection() {
     fillInputs({ ra: String(preset.ra), dec: String(preset.dec), fov: String(preset.fov) });
   }
   store(STORAGE_LAST, value);
+  syncMap({ animate: Boolean(event) });
 }
 
 // Typing in a coordinate input makes the current values the Custom set.
@@ -178,16 +189,21 @@ function fillInputs({ ra, dec, fov }) {
 // hidden. The Custom option and the current selection are never touched.
 function applyFilter() {
   const query = ui.presetFilter.value.trim().toLowerCase();
+  const matching = new Set();
   for (const group of ui.preset.querySelectorAll('optgroup')) {
     let matches = 0;
     for (const option of group.querySelectorAll('option')) {
       const match = !query || (presetSearchText.get(option.value) ?? '').includes(query);
       option.hidden = !match;
       option.disabled = !match;
-      if (match) matches += 1;
+      if (match) {
+        matches += 1;
+        matching.add(option.value);
+      }
     }
     group.hidden = matches === 0;
   }
+  skymap?.setFilter(query ? matching : null);
 }
 
 function readStoredCustom() {
@@ -250,6 +266,7 @@ function applyLink({ ra, dec, fov, hips, preset }) {
   } else {
     rememberCustom();
   }
+  syncMap();
 }
 
 // replaceState, never `location.hash =` (that would fire hashchange and add history entries).
@@ -270,6 +287,7 @@ async function explore() {
     return;
   }
   setFormError('');
+  setView('image');
 
   const survey = SURVEYS.find((s) => s.id === ui.survey.value) ?? { id: ui.survey.value, label: ui.survey.value };
   const view = { ...values, radius: values.fov / 2, survey, target: activeTarget() };
@@ -317,12 +335,79 @@ function setBusy(on) {
   busy = on;
   ui.explore.disabled = on;
   ui.explore.textContent = on ? 'Loading…' : 'Explore';
+  skymap?.setBusy(on);
 }
 
 // The named preset selected at Explore time, or null for a Custom position.
 function activeTarget() {
   const preset = library.byId.get(ui.preset.value);
   return preset ? { id: preset.id, label: preset.label, mainId: preset.main_id } : null;
+}
+
+// ---- sky map ----
+
+// The map is an aid: if it cannot start (no canvas support), the page carries on without it.
+function startSkyMap() {
+  try {
+    return createSkyMap({
+      canvas: $('#skymap-canvas'),
+      readout: $('#skymap-readout'),
+      live: $('#skymap-live'),
+      tip: $('#skymap-tip'),
+      note: $('#skymap-note'),
+      zoomIn: $('#skymap-zoom-in'),
+      zoomOut: $('#skymap-zoom-out'),
+      whole: $('#skymap-whole'),
+      fov: $('#skymap-fov'),
+      fovValue: $('#skymap-fov-value'),
+      explore: $('#skymap-explore'),
+    }, {
+      onPick: pickFromMap,
+      onPickPreset: pickPresetFromMap,
+      onExplore: () => explore(),
+    });
+  } catch {
+    ui.viewMap.hidden = true;
+    return null;
+  }
+}
+
+// Which view the image panel shows: 'map' (pick a field) or 'image' (the cutout and its caption).
+function setView(mode) {
+  ui.imagePanel.dataset.view = mode;
+  ui.viewMap.setAttribute('aria-pressed', String(mode === 'map'));
+  ui.viewImage.setAttribute('aria-pressed', String(mode === 'image'));
+  skymap?.setActive(mode === 'map');
+}
+
+// Form → map. Moves the map only when all three values are valid; never writes to the form.
+function syncMap({ animate = false } = {}) {
+  if (!skymap) return;
+  const values = {};
+  for (const field of FIELDS) {
+    const value = parseField(field, ui[field.key].value);
+    if (Number.isNaN(value)) return;
+    values[field.key] = value;
+  }
+  const presetId = ui.preset.value === CUSTOM ? null : ui.preset.value;
+  skymap.setTarget({ ...values, presetId }, { animate });
+}
+
+// Map → form: a field chosen on the map becomes the Custom position, as if it had been typed.
+function pickFromMap({ ra, dec, fov }) {
+  let raText = trimNumber(ra, 5);
+  if (Number(raText) >= 360) raText = '0';
+  fillInputs({ ra: raText, dec: trimNumber(dec, 5), fov: trimNumber(fov, 3) });
+  rememberCustom();
+  setFormError('');
+}
+
+// Map → form: a preset chosen by its symbol is selected in the list, as if picked there.
+function pickPresetFromMap(id) {
+  if (!library.byId.has(id)) return;
+  ui.preset.value = id;
+  applySelection();
+  setFormError('');
 }
 
 // ---- image panel ----
@@ -579,6 +664,6 @@ function signedDeg(value, digits) {
   return `${value < 0 ? '−' : '+'}${Math.abs(value).toFixed(digits)}`;
 }
 
-function trimNumber(value) {
-  return String(Number(value.toFixed(4)));
+function trimNumber(value, digits = 4) {
+  return String(Number(value.toFixed(digits)));
 }

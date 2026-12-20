@@ -63,9 +63,13 @@
     </form>
 
     <main class="workspace">
-      <section id="image-panel" class="panel image-panel" aria-labelledby="image-heading">
+      <section id="image-panel" class="panel image-panel" aria-labelledby="image-heading" data-view="map">
         <div class="panel-head">
-          <h2 id="image-heading" class="panel-title">Survey image</h2>
+          <h2 id="image-heading" class="visually-hidden">Sky map and survey image</h2>
+          <div class="view-switch" role="group" aria-label="Show in this panel">
+            <button type="button" id="view-map" aria-pressed="true">Sky map</button>
+            <button type="button" id="view-image" aria-pressed="false">Survey image</button>
+          </div>
         </div>
         <p id="image-error" class="alert" role="alert"></p>
         <figure class="image-figure">
@@ -84,6 +88,41 @@
                 <text x="8" y="58" text-anchor="middle">E</text>
               </svg>
             </div>
+            <div id="skymap" class="skymap">
+              <canvas id="skymap-canvas" tabindex="0" role="application" aria-roledescription="sky map"
+                      aria-label="Sky map. The framed field is at the centre. Arrow keys turn the sky, plus and minus zoom, 0 shows the whole hemisphere, Enter explores the field."></canvas>
+              <div class="skymap-zoom">
+                <button type="button" id="skymap-zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
+                <button type="button" id="skymap-zoom-out" aria-label="Zoom out" title="Zoom out">−</button>
+                <button type="button" id="skymap-whole" aria-label="Zoom out to the whole hemisphere" title="Whole hemisphere">
+                  <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" stroke-width="1.4"/><ellipse cx="10" cy="10" rx="3.2" ry="7.5" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="M2.5 10h15" stroke="currentColor" stroke-width="1.1"/></svg>
+                </button>
+              </div>
+              <p id="skymap-tip" class="skymap-tip" hidden></p>
+              <p id="skymap-note" class="skymap-note" hidden></p>
+            </div>
+          </div>
+          <div id="skymap-tools" class="skymap-tools">
+            <p class="skymap-readout"><span class="readout-label">Centre</span> <span id="skymap-readout" aria-hidden="true"></span></p>
+            <div class="fov-control">
+              <label for="skymap-fov">Field of view</label>
+              <input id="skymap-fov" type="range" min="0" max="23" step="1" value="15">
+              <output id="skymap-fov-value" for="skymap-fov"></output>
+            </div>
+            <button type="button" id="skymap-explore" class="explore-here">Explore this field</button>
+            <p class="skymap-help">
+              <span class="help-fine">Drag to turn the sky and scroll to zoom. Click a symbol to go to that object, or drag a corner of the frame to resize it.</span>
+              <span class="help-touch">Drag to turn the sky and pinch to zoom. Tap a symbol to go to that object.</span>
+            </p>
+            <ul class="skymap-legend" aria-label="Map symbols">
+              <li><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><ellipse cx="8" cy="8" rx="6" ry="2.75" transform="rotate(-28.6 8 8)"/></svg>Galaxies</li>
+              <li><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="3.75" y="3.75" width="8.5" height="8.5"/></svg>Nebulae</li>
+              <li><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5" stroke-dasharray="1.6 1.9"/></svg>Star clusters</li>
+              <li><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M10.5 8h4.25M5.5 8H1.25M8 10.5v4.25M8 5.5V1.25"/></svg>Stars</li>
+              <li><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="3.25" y="3.25" width="9.5" height="9.5" stroke-dasharray="2.2 2"/></svg>Deep fields</li>
+              <li><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 1.75L14.25 8L8 14.25L1.75 8Z"/></svg>Exotic &amp; high-energy</li>
+            </ul>
+            <p id="skymap-live" class="visually-hidden" aria-live="polite"></p>
           </div>
           <figcaption id="image-caption" class="caption"></figcaption>
         </figure>
@@ -127,6 +166,7 @@
     <footer class="credits">
       <p>This research made use of hips2fits, a service provided by CDS.</p>
       <p>This research has made use of the SIMBAD database, operated at CDS, Strasbourg, France (Wenger et al. 2000, A&amp;AS 143, 9).</p>
+      <p>Star chart: Hipparcos stars to magnitude 6, the IAU constellation figures and José R. Vieira’s Milky Way outlines, as prepared by Olaf Frohn for d3-celestial (BSD licence; <a href="data/sky/SOURCES.txt">sources</a>).</p>
       <p class="credits-home">Samaa Explorer is part of the <a href="https://selpha.com/">SelphaWare lab</a>. The <a href="https://github.com/selphaware/samaa-explorer" rel="noopener">source is on GitHub</a>.</p>
     </footer>
   </div>
