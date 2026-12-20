@@ -101,6 +101,11 @@ export function createSkyMap(els, callbacks) {
   let mwKey = '';
   let mwImage = null;
 
+  // The readout under the map: RA and Dec each kept on one line.
+  const readoutRa = document.createElement('span');
+  const readoutDec = document.createElement('span');
+  els.readout.replaceChildren(readoutRa, ' ', readoutDec);
+
   const eclipticPath = greatCircle([0, -Math.sin(OBLIQUITY), Math.cos(OBLIQUITY)], 720);
 
   // ---- public API ----
@@ -880,10 +885,12 @@ export function createSkyMap(els, callbacks) {
   function updateReadout() {
     const ra = view.ra / DEG;
     const dec = view.dec / DEG;
-    const text = `RA ${formatHms(ra)} (${ra.toFixed(4)}°)   Dec ${formatDms(dec)} (${signed(dec, 4)}°)`;
-    if (text !== lastReadout) {
-      lastReadout = text;
-      els.readout.textContent = text;
+    const raText = `RA ${formatHms(ra)} (${ra.toFixed(4)}°)`;
+    const decText = `Dec ${formatDms(dec)} (${signed(dec, 4)}°)`;
+    if (raText + decText !== lastReadout) {
+      lastReadout = raText + decText;
+      readoutRa.textContent = raText;
+      readoutDec.textContent = decText;
     }
   }
 
