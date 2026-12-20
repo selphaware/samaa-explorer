@@ -1,10 +1,14 @@
 // UI wiring: preset library → form → validation → image + catalogue panels, with loading, error and
 // empty states. A Custom position is remembered in localStorage; every view is mirrored in the URL hash.
 // All network access goes through the service adapters; this module never builds a service URL itself.
+// When a Webb (JWST) image lies in the field, Explore fetches it as well and shows it first.
 import { loadPresets, DEFAULT_PRESET_ID } from './presets.js';
 import { SURVEYS, DEFAULT_SURVEY, CREDIT as HIPS2FITS_CREDIT, fetchCutout } from './services/hips2fits.js';
 import { coneSearch, fieldCensus } from './services/simbad.js';
 import { createSkyMap } from './skymap.js';
+import {
+  loadWebb, imagesInField, webbFrame, clearSurround, tighterFrame, WEBB_HIPS, WEBB_LABEL, WEBB_CREDIT, WEBB_SIZE_PX,
+} from './webb.js';
 
 const IMAGE_SIZE_PX = 800;
 const TABLE_LIMIT = 200;
@@ -28,7 +32,13 @@ const ui = {
   survey: $('#survey'),
   explore: $('#explore'),
   formError: $('#form-error'),
+  webb: $('#webb'),
+  webbHint: $('#webb-hint'),
+  webbHintText: $('#webb-hint-text'),
   imagePanel: $('#image-panel'),
+  imageSources: $('#image-sources'),
+  sourceWebb: $('#source-webb'),
+  sourceSurvey: $('#source-survey'),
   viewMap: $('#view-map'),
   viewImage: $('#view-image'),
   image: $('#sky-image'),
@@ -66,7 +76,9 @@ const SORTS = {
 const DEFAULT_SORT = 'refs';
 
 let busy = false;
-let imageObjectUrl = null;
+let imageUrls = []; // blob URLs of the current Explore's pictures, revoked by the next Explore
+let shown = null; // { view, sources: { webb?, survey }, active }: the pictures of the current Explore
+let webbData = null; // { images, byId } once data/sky/jwst.json has loaded
 let loadedObjects = []; // rows of the last successful catalogue query, in server order
 let library = { presets: [], byId: new Map(), categories: [] };
 let libraryProblem = ''; // stays in #form-error next to any validation message
@@ -103,12 +115,26 @@ for (const { key } of FIELDS) {
 ui.sort.addEventListener('change', renderObjects);
 ui.viewMap.addEventListener('click', () => setView('map'));
 ui.viewImage.addEventListener('click', () => setView('image'));
+ui.webb.addEventListener('change', () => {
+  if (ui.webb.value) pickWebb(ui.webb.value);
+});
+ui.sourceWebb.addEventListener('click', () => showSource('webb'));
+ui.sourceSurvey.addEventListener('click', () => showSource('survey'));
 setView(skymap ? 'map' : 'image');
 
 start();
 
-// Load the library, then decide the initial state: URL hash → stored Custom set → the default preset.
+// Load the library (and the Webb image list, which only adds to the page), then decide the initial
+// state: URL hash → stored Custom set → the default preset.
 async function start() {
+  const webbLoad = loadWebb().then((data) => {
+    webbData = data;
+    renderWebbOptions(data);
+    skymap?.setWebb(data.images);
+  }, () => {
+    // Without the list the page simply has no Webb layer; nothing else depends on it.
+    ui.webb.closest('.webb-control').hidden = true;
+  });
   try {
     library = await loadPresets();
     renderPresetOptions(library);
@@ -118,6 +144,7 @@ async function start() {
     libraryProblem = err.message;
     setFormError('');
   }
+  await webbLoad;
 
   const link = readLink();
   if (link?.view) {
@@ -168,6 +195,55 @@ function applySelection(event) {
   }
   store(STORAGE_LAST, value);
   syncMap({ animate: Boolean(event) });
+}
+
+// ---- Webb images ----
+
+function renderWebbOptions({ images }) {
+  const named = document.createElement('optgroup');
+  named.label = 'By object';
+  const unnamed = document.createElement('optgroup');
+  unnamed.label = 'By position';
+  for (const image of images) (image.named ? named : unnamed).append(new Option(image.name, image.id));
+  ui.webb.append(named, unnamed);
+  ui.webb.options[0].textContent = `Go to a Webb image (${images.length})…`;
+  ui.webb.disabled = false;
+  syncWebb();
+}
+
+// A Webb image chosen in the list or on the map frames the field on it, as a Custom position.
+function pickWebb(id, { fromMap = false } = {}) {
+  const image = webbData?.byId.get(id);
+  if (!image) return;
+  fillInputs({ ra: trimNumber(image.ra, 5), dec: trimNumber(image.dec, 5), fov: trimNumber(image.fov, 3) });
+  rememberCustom();
+  setFormError('');
+  if (!fromMap) syncMap({ animate: true, fit: true }); // Webb images are small: zoom in to show the outline
+  else syncWebb();
+}
+
+// The Webb image whose frame the form holds (selected in the list), or null.
+function framedWebb(values) {
+  if (!webbData || !values) return null;
+  return webbData.images.find((im) => Math.abs(im.ra - values.ra) < 1e-4 && Math.abs(im.dec - values.dec) < 1e-4
+    && Math.abs(im.fov - values.fov) < 1e-4) ?? null;
+}
+
+// Keeps the Webb list and the hint under the form in step with the field the form describes.
+function syncWebb(values = formValues()) {
+  if (!webbData) return;
+  const framed = framedWebb(values);
+  ui.webb.value = framed ? framed.id : '';
+  const found = values ? imagesInField(webbData.images, values) : [];
+  if (!found.length) {
+    ui.webbHint.hidden = true;
+    return;
+  }
+  const first = found[0].image;
+  ui.webbHintText.textContent = found.length > 1
+    ? `${found.length} Webb images lie in this field. Explore shows ${first.named ? first.name : 'the largest'} first.`
+    : `A Webb image lies in this field${first.named ? `: ${first.name}` : ''}. Explore shows it first.`;
+  ui.webbHint.hidden = false;
 }
 
 // Typing in a coordinate input makes the current values the Custom set.
@@ -296,7 +372,7 @@ async function explore() {
 
   setBusy(true);
   try {
-    await Promise.allSettled([showImage(view), showObjects(view)]);
+    await Promise.allSettled([showImages(view), showObjects(view)]);
   } finally {
     setBusy(false);
   }
@@ -364,6 +440,7 @@ function startSkyMap() {
     }, {
       onPick: pickFromMap,
       onPickPreset: pickPresetFromMap,
+      onPickWebb: (id) => pickWebb(id, { fromMap: true }),
       onExplore: () => explore(),
     });
   } catch {
@@ -380,17 +457,25 @@ function setView(mode) {
   skymap?.setActive(mode === 'map');
 }
 
-// Form → map. Moves the map only when all three values are valid; never writes to the form.
-function syncMap({ animate = false } = {}) {
-  if (!skymap) return;
+// Form → map (and the Webb list and hint). Moves the map only when all three values are valid; never
+// writes to the coordinate inputs.
+function syncMap({ animate = false, fit = false } = {}) {
+  const values = formValues();
+  syncWebb(values);
+  if (!skymap || !values) return;
+  const presetId = ui.preset.value === CUSTOM ? null : ui.preset.value;
+  skymap.setTarget({ ...values, presetId, webbId: framedWebb(values)?.id ?? null }, { animate, fit });
+}
+
+// The form's three values in degrees, or null while any of them is not valid.
+function formValues() {
   const values = {};
   for (const field of FIELDS) {
     const value = parseField(field, ui[field.key].value);
-    if (Number.isNaN(value)) return;
+    if (Number.isNaN(value)) return null;
     values[field.key] = value;
   }
-  const presetId = ui.preset.value === CUSTOM ? null : ui.preset.value;
-  skymap.setTarget({ ...values, presetId }, { animate });
+  return values;
 }
 
 // Map → form: a field chosen on the map becomes the Custom position, as if it had been typed.
@@ -400,6 +485,7 @@ function pickFromMap({ ra, dec, fov }) {
   fillInputs({ ra: raText, dec: trimNumber(dec, 5), fov: trimNumber(fov, 3) });
   rememberCustom();
   setFormError('');
+  syncWebb();
 }
 
 // Map → form: a preset chosen by its symbol is selected in the list, as if picked there.
@@ -412,28 +498,131 @@ function pickPresetFromMap(id) {
 
 // ---- image panel ----
 
-async function showImage(view) {
-  const { ra, dec, fov, survey } = view;
+// Every Explore fetches the survey cutout of the field. When a Webb image lies in the field it is
+// fetched too, framed on the Webb image, and shown first; the switch above the frame flips between them.
+async function showImages(view) {
+  for (const url of imageUrls) URL.revokeObjectURL(url);
+  imageUrls = [];
+  const sources = { survey: { kind: 'survey', status: 'loading', view } };
+  const found = webbData ? imagesInField(webbData.images, view)[0] : null;
+  if (found) {
+    const frame = webbFrame(found.image, view);
+    sources.webb = { kind: 'webb', status: 'loading', image: found.image, view: { ...view, ...frame } };
+  }
+  const state = { view, sources, active: sources.webb ? 'webb' : 'survey', notice: '' };
+  shown = state;
+  ui.sourceSurvey.textContent = view.survey.label;
   ui.imagePanel.setAttribute('aria-busy', 'true');
-  ui.imageError.textContent = '';
-  ui.caption.replaceChildren();
-  clearImage();
-  setImageStatus(`Loading ${survey.label} cutout…`);
+  showSource(state.active);
+  const loads = [loadSurvey(state)];
+  if (sources.webb) loads.push(loadWebbImage(state));
+  await Promise.allSettled(loads);
+  if (shown === state) ui.imagePanel.removeAttribute('aria-busy');
+}
+
+async function loadSurvey(state) {
+  const source = state.sources.survey;
+  const { ra, dec, fov, survey } = source.view;
   try {
     const blob = await fetchCutout({ hips: survey.id, ra, dec, fov, width: IMAGE_SIZE_PX, height: IMAGE_SIZE_PX });
-    imageObjectUrl = URL.createObjectURL(blob);
-    await displayImage(imageObjectUrl, altText(view));
-    setImageStatus('');
-    const scale = scaleFor(fov);
-    showOverlay(scale);
-    renderCaption(view, scale);
+    source.url = keepUrl(blob);
+    source.status = 'ok';
   } catch (err) {
+    source.status = 'error';
+    source.error = `Image error: ${err.message}`;
+  }
+  if (shown === state && state.active === 'survey') showSource('survey');
+}
+
+// hips2fits paints the sky around a Webb image in a flat colour; that surround is made transparent here. The
+// shipped frames come from coarse coverage maps, so when the image fills less of the cutout than it
+// could, it is fetched once more, framed on what the first cutout showed. A cutout with (almost) no
+// image in it, or a failed request, falls back to the survey picture.
+async function loadWebbImage(state) {
+  const source = state.sources.webb;
+  try {
+    let frame = source.view;
+    let result = await clearSurround(await fetchWebb(frame));
+    if (result.share < 0.005) throw new Error('hips2fits returned no Webb image data for this field');
+    const tighter = tighterFrame(frame, result.box, WEBB_SIZE_PX);
+    if (tighter) {
+      try {
+        const second = await clearSurround(await fetchWebb(tighter));
+        if (second.share >= 0.005) {
+          frame = { ...frame, ...tighter };
+          result = second;
+        }
+      } catch {
+        // the first cutout is still a good picture: keep it
+      }
+    }
+    source.view = frame;
+    source.url = keepUrl(result.blob);
+    source.status = 'ok';
+  } catch (err) {
+    source.status = 'error';
+    source.error = `Webb image error: ${err.message}`;
+  }
+  if (shown !== state) return;
+  if (source.status === 'error' && state.active === 'webb') {
+    state.notice = `${source.error}. Showing the ${state.view.survey.label} survey image instead.`;
+    showSource('survey');
+  } else if (state.active === 'webb') showSource('webb');
+  else renderSourceSwitch(state);
+}
+
+// PNG, not JPEG: some Webb images carry transparency, which hips2fits's JPEG flattens onto white.
+function fetchWebb({ ra, dec, fov }) {
+  return fetchCutout({ hips: WEBB_HIPS, ra, dec, fov, width: WEBB_SIZE_PX, height: WEBB_SIZE_PX, format: 'png' });
+}
+
+function keepUrl(blob) {
+  const url = URL.createObjectURL(blob);
+  imageUrls.push(url);
+  return url;
+}
+
+// Shows one of the current Explore's pictures ('webb' or 'survey') with its caption and marks.
+function showSource(kind) {
+  const state = shown;
+  const source = state?.sources[kind];
+  if (!source) return;
+  state.active = kind;
+  renderSourceSwitch(state);
+  ui.imageError.textContent = state.notice;
+  ui.caption.replaceChildren();
+  clearImage();
+  if (source.status === 'loading') {
+    setImageStatus(kind === 'webb' ? 'Loading the Webb image…' : `Loading ${source.view.survey.label} cutout…`);
+    return;
+  }
+  if (source.status === 'error') {
+    setImageStatus('No image');
+    ui.imageError.textContent = source.error;
+    return;
+  }
+  const { view } = source;
+  displayImage(source.url, kind === 'webb' ? webbAltText(source) : altText(view)).then(() => {
+    if (shown !== state || state.active !== kind) return;
+    setImageStatus('');
+    const scale = scaleFor(view.fov);
+    showOverlay(scale);
+    if (kind === 'webb') renderWebbCaption(source, scale);
+    else renderCaption(view, scale);
+  }, (err) => {
+    if (shown !== state || state.active !== kind) return;
     clearImage();
     setImageStatus('No image');
     ui.imageError.textContent = `Image error: ${err.message}`;
-  } finally {
-    ui.imagePanel.removeAttribute('aria-busy');
-  }
+  });
+}
+
+// The switch appears only when the Explore found a Webb image; a failed Webb picture stays selectable,
+// so its error can be read again.
+function renderSourceSwitch(state) {
+  ui.imageSources.hidden = !state.sources.webb;
+  ui.sourceWebb.setAttribute('aria-pressed', String(state.active === 'webb'));
+  ui.sourceSurvey.setAttribute('aria-pressed', String(state.active === 'survey'));
 }
 
 function displayImage(src, alt) {
@@ -448,7 +637,7 @@ function displayImage(src, alt) {
   });
 }
 
-// Revokes the previous blob URL before a new one is assigned, so repeated Explores do not leak images.
+// Blob URLs are kept for the switch and revoked when the next Explore starts (see showImages).
 function clearImage() {
   const img = ui.image;
   img.onload = null;
@@ -456,10 +645,6 @@ function clearImage() {
   img.hidden = true;
   img.removeAttribute('src');
   ui.overlay.hidden = true;
-  if (imageObjectUrl) {
-    URL.revokeObjectURL(imageObjectUrl);
-    imageObjectUrl = null;
-  }
 }
 
 function setImageStatus(text) {
@@ -472,7 +657,12 @@ function altText({ ra, dec, fov, survey, target }) {
   return `${survey.label} survey image: ${where} RA ${deg(ra, 4)}°, Dec ${signedDeg(dec, 4)}°, ${fov}° field of view`;
 }
 
-// The cutout is square and `fov` is its width, so a bar of `length` spans length / fov of the frame.
+function webbAltText({ image, view }) {
+  const what = image.named ? image.name : 'an unnamed field';
+  return `James Webb Space Telescope image of ${what}, centred on RA ${deg(view.ra, 4)}°, Dec ${signedDeg(view.dec, 4)}°, `
+    + `${view.fov}° field of view`;
+}
+
 function scaleFor(fovDeg) {
   const fovArcsec = fovDeg * 3600;
   const length = SCALE_STEPS_ARCSEC.findLast((step) => step <= fovArcsec / 4) ?? SCALE_STEPS_ARCSEC[0];
@@ -487,6 +677,31 @@ function showOverlay({ fraction, label }) {
   ui.scaleBar.style.width = `${(fraction * 100).toFixed(3)}%`;
   ui.scaleLabel.textContent = label;
   ui.overlay.hidden = false;
+}
+
+function renderWebbCaption({ image, view }, scale) {
+  const { ra, dec, fov, target } = view;
+  const sourceLine = line('caption-survey', `${WEBB_LABEL} `);
+  const hipsId = document.createElement('code');
+  hipsId.textContent = WEBB_HIPS;
+  sourceLine.append(hipsId);
+  // The preset whose field the image lies in, when the field is a preset's (a Custom field is the image's own).
+  const fieldLine = target ? line('caption-field', `In the field of ${target.label} · `) : null;
+  if (target) {
+    const mainId = document.createElement('code');
+    mainId.className = 'simbad-id';
+    mainId.textContent = target.mainId;
+    fieldLine.append(mainId);
+  }
+  ui.caption.replaceChildren(...[
+    line('caption-target', image.name),
+    fieldLine,
+    sourceLine,
+    line('caption-coords',
+      `Centre RA ${deg(ra, 6)}°, Dec ${signedDeg(dec, 6)}° (ICRS) · FoV ${fov}° · ${WEBB_SIZE_PX} × ${WEBB_SIZE_PX} px, TAN`),
+    line('caption-orient', `North is up, east is left. The scale bar is ${scale.label} long.`),
+    line('caption-credit', `${WEBB_CREDIT} ${HIPS2FITS_CREDIT}`),
+  ].filter(Boolean));
 }
 
 function renderCaption({ ra, dec, fov, survey, target }, scale) {
