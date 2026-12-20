@@ -69,8 +69,8 @@ export function webbFrame(image, field) {
  * Clears the blank sky around a Webb image in a hips2fits PNG cutout: pixels that are transparent, or
  * that have the flat colour all four corners share, flood-filled from the edges (so stars and nebulae
  * inside the image, white or grey, are kept). Returns a PNG Blob, the share of the picture that holds
- * image (near zero: the field held no Webb image after all) and the pixel box around that image
- * ({ x0, y0, x1, y1 }, or null).
+ * image (near zero: the field held no Webb image after all) and the rectangle around that image, square
+ * with its own edges ({ angle, cx, cy, w, h } in pixels and degrees, or null; see squareRect).
  */
 export async function clearSurround(blob) {
   const bitmap = await createImageBitmap(blob);
@@ -122,6 +122,10 @@ export async function clearSurround(blob) {
   let kept = 0;
   const rows = new Uint32Array(h);
   const cols = new Uint32Array(w);
+  const rowMin = new Int32Array(h).fill(w);
+  const rowMax = new Int32Array(h).fill(-1);
+  const colMin = new Int32Array(w).fill(h);
+  const colMax = new Int32Array(w).fill(-1);
   for (let k = 0; k < n; k += 1) {
     const i = k * 4;
     if (cleared[k]) {
@@ -129,8 +133,14 @@ export async function clearSurround(blob) {
       continue;
     }
     kept += 1;
-    rows[(k / w) | 0] += 1;
-    cols[k % w] += 1;
+    const row = (k / w) | 0;
+    const col = k % w;
+    rows[row] += 1;
+    cols[col] += 1;
+    if (col < rowMin[row]) rowMin[row] = col;
+    if (col > rowMax[row]) rowMax[row] = col;
+    if (row < colMin[col]) colMin[col] = row;
+    if (row > colMax[col]) colMax[col] = row;
     // Resampling blends the blank colour into the image's edge: clear that one-pixel seam too.
     const x = k % w;
     const touches = (x > 0 && cleared[k - 1] === 1) || (x < w - 1 && cleared[k + 1] === 1)
@@ -141,36 +151,107 @@ export async function clearSurround(blob) {
   const png = canvas.convertToBlob
     ? await canvas.convertToBlob({ type: 'image/png' })
     : await new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG encoding failed'))), 'image/png'));
-  return { blob: png, share: kept / n, box: imageBox(rows, cols) };
-}
-
-// The rows and columns holding more than a few image pixels (stray JPEG specks in the surround don't count).
-function imageBox(rows, cols) {
-  const first = (counts, min) => counts.findIndex((n) => n >= min);
-  const last = (counts, min) => counts.length - 1 - [...counts].reverse().findIndex((n) => n >= min);
-  const minRow = Math.max(3, cols.length * 0.004);
-  const minCol = Math.max(3, rows.length * 0.004);
-  const y0 = first(rows, minRow);
-  const x0 = first(cols, minCol);
-  if (y0 < 0 || x0 < 0) return null;
-  return { x0, y0, x1: last(cols, minCol) + 1, y1: last(rows, minRow) + 1 };
+  // The image's outline: where each well-filled row and column starts and ends (stray pixels don't count).
+  const outline = [];
+  const minRow = Math.max(3, w * 0.004);
+  const minCol = Math.max(3, h * 0.004);
+  for (let y = 0; y < h; y += 1) {
+    if (rows[y] >= minRow) outline.push([rowMin[y], y + 0.5], [rowMax[y] + 1, y + 0.5]);
+  }
+  for (let x = 0; x < w; x += 1) {
+    if (cols[x] >= minCol) outline.push([x + 0.5, colMin[x]], [x + 0.5, colMax[x] + 1]);
+  }
+  return { blob: png, share: kept / n, shape: kept < n ? squareRect(outline) : null };
 }
 
 /**
- * A tighter frame around the image found in a square cutout of `frame` ({ ra, dec, fov }) that is `size`
- * pixels wide, or null when the image already fills it. hips2fits draws north up and east left in the
- * TAN plane, so a pixel offset is a tangent-plane offset.
+ * The rectangle around a set of pixel points that is square with the picture's own edges, as
+ * { angle, cx, cy, w, h }: its centre, its sides, and how far it is turned, in degrees in (−45, 45],
+ * positive when its edges run clockwise from the picture's (y grows downwards). The angle is the one
+ * the longest stretch of the convex hull's edges agrees on (modulo 90°): where CDS has stacked several
+ * copies of a target at different angles, that follows the largest one. With no clear straight edges
+ * the angle is 0.
  */
-export function tighterFrame(frame, box, size) {
-  if (!box) return null;
-  const spanPx = Math.max(box.x1 - box.x0, box.y1 - box.y0);
-  if (spanPx >= size * 0.8) return null;
+function squareRect(points) {
+  const hull = convexHull(points);
+  if (hull.length < 3) return null;
+  const edges = hull.map(([x1, y1], i) => {
+    const [x2, y2] = hull[(i + 1) % hull.length];
+    let a = Math.atan2(y2 - y1, x2 - x1) / DEG;
+    a -= 90 * Math.round(a / 90);
+    return { a, len: Math.hypot(x2 - x1, y2 - y1) };
+  });
+  const perimeter = edges.reduce((t, e) => t + e.len, 0);
+  const near = (a, b) => Math.abs(((a - b + 45) % 90 + 90) % 90 - 45) <= 1.5;
+  let best = null;
+  for (const e of edges) {
+    const agreeing = edges.filter((f) => near(f.a, e.a));
+    const score = agreeing.reduce((t, f) => t + f.len, 0);
+    if (!best || score > best.score) best = { score, agreeing, around: e.a };
+  }
+  let angle = 0;
+  if (best.score >= 0.3 * perimeter) {
+    // Length-weighted mean of the agreeing directions, taken relative to the first (they may straddle ±45°).
+    const d = best.agreeing.reduce((t, f) => t + f.len * (((f.a - best.around + 45) % 90 + 90) % 90 - 45), 0) / best.score;
+    angle = best.around + d;
+    angle -= 90 * Math.round(angle / 90);
+  }
+  const c = Math.cos(angle * DEG);
+  const s = Math.sin(angle * DEG);
+  let u0 = Infinity;
+  let u1 = -Infinity;
+  let v0 = Infinity;
+  let v1 = -Infinity;
+  for (const [x, y] of hull) {
+    const u = x * c + y * s;
+    const v = -x * s + y * c;
+    if (u < u0) u0 = u;
+    if (u > u1) u1 = u;
+    if (v < v0) v0 = v;
+    if (v > v1) v1 = v;
+  }
+  const uc = (u0 + u1) / 2;
+  const vc = (v0 + v1) / 2;
+  return { angle, cx: uc * c - vc * s, cy: uc * s + vc * c, w: u1 - u0, h: v1 - v0 };
+}
+
+// Andrew's monotone chain.
+function convexHull(points) {
+  const pts = [...points].sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+  if (pts.length < 3) return pts;
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower = [];
+  for (const p of pts) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+    lower.push(p);
+  }
+  const upper = [];
+  for (let i = pts.length - 1; i >= 0; i -= 1) {
+    const p = pts[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+    upper.push(p);
+  }
+  return lower.slice(0, -1).concat(upper.slice(0, -1));
+}
+
+/**
+ * The frame that shows a Webb image square and filling the picture, from the rectangle found in a
+ * north-up square cutout of `frame` ({ ra, dec, fov }) `size` pixels wide; null when it already does.
+ * `rotation` is hips2fits's rotation_angle: a positive angle turns the picture anticlockwise, which
+ * squares an image whose edges run clockwise by that angle. hips2fits draws north up and east left in
+ * the TAN plane, so a pixel offset is a tangent-plane offset.
+ */
+export function squaredFrame(frame, shape, size) {
+  if (!shape) return null;
+  const rotation = Math.abs(shape.angle) >= 0.5 ? Number(shape.angle.toFixed(2)) : 0;
+  const spanPx = Math.max(shape.w, shape.h);
+  if (!rotation && spanPx >= size * 0.8) return null;
   const perPx = (2 * Math.tan((frame.fov / 2) * DEG)) / size; // tangent-plane units per pixel
-  const xi = -((box.x0 + box.x1) / 2 - size / 2) * perPx; // east is left
-  const eta = -((box.y0 + box.y1) / 2 - size / 2) * perPx; // north is up
+  const xi = -(shape.cx - size / 2) * perPx; // east is left
+  const eta = -(shape.cy - size / 2) * perPx; // north is up
   const [ra, dec] = fromPlane(xi, eta, frame.ra, frame.dec);
-  const fov = (2 * Math.atan((spanPx * 1.06 * perPx) / 2)) / DEG;
-  return { ra: Number(ra.toFixed(6)), dec: Number(dec.toFixed(6)), fov: Number(fov.toPrecision(3)) };
+  const fov = (2 * Math.atan((spanPx * 1.04 * perPx) / 2)) / DEG;
+  return { ra: Number(ra.toFixed(6)), dec: Number(dec.toFixed(6)), fov: Number(fov.toPrecision(3)), rotation };
 }
 
 // Inverse gnomonic projection: tangent-plane (xi east, eta north, radians) around (ra0, dec0) → degrees.

@@ -5,6 +5,7 @@
 Inputs (all checked in except the d3-celestial folder, the same one tools/build_sky_data.py reads):
   tools/jwst/epo_moc_o12.json   the HiPS's coverage from the CDS MocServer, at HEALPix order 12
   tools/jwst/names.csv          a name for each image, tied to a preset, a catalogue entry or a position
+  tools/jwst/no_data.csv        pieces of the coverage that hips2fits cannot draw (checked by hand), left out
   app/data/presets.json         the preset library (positions resolved in SIMBAD)
   <d3-celestial>/dsos.20.json, constellations.bounds.json, constellations.json
 
@@ -34,6 +35,7 @@ from shapely.ops import unary_union
 ROOT = Path(__file__).resolve().parent.parent
 MOC_FILE = ROOT / 'tools' / 'jwst' / 'epo_moc_o12.json'
 NAMES_FILE = ROOT / 'tools' / 'jwst' / 'names.csv'
+NO_DATA_FILE = ROOT / 'tools' / 'jwst' / 'no_data.csv'
 PRESETS_FILE = ROOT / 'app' / 'data' / 'presets.json'
 OUT_FILE = ROOT / 'app' / 'data' / 'sky' / 'jwst.json'
 
@@ -52,7 +54,7 @@ def main(d3_folder: Path) -> None:
     moc = json.loads(MOC_FILE.read_text(encoding='utf-8'))
     cells = expand(moc['moc'])
     pieces = split(cells)
-    images = [describe(p) for p in pieces]
+    images = drop_blank([describe(p) for p in pieces])
     name_images(images, d3_folder)
     images.sort(key=lambda im: (im['basis'] == 'constellation', im['name'].casefold()))
     taken = set()
@@ -182,6 +184,20 @@ def separation(ra1, dec1, ra2, dec2) -> float:
     a1, d1, a2, d2 = map(math.radians, (ra1, dec1, ra2, dec2))
     c = math.sin(d1) * math.sin(d2) + math.cos(d1) * math.cos(d2) * math.cos(a1 - a2)
     return math.degrees(math.acos(max(-1.0, min(1.0, c))))
+
+
+# ---- pieces with no pixels ----
+
+def drop_blank(images: list[dict]) -> list[dict]:
+    """Leaves out the pieces listed in no_data.csv; each row must match exactly one piece's centre."""
+    keep = list(images)
+    for row in csv.DictReader(NO_DATA_FILE.open(encoding='utf-8')):
+        ra, dec = float(row['ra']), float(row['dec'])
+        hits = [im for im in keep if separation(ra, dec, im['ra'], im['dec']) < 0.001]
+        if len(hits) != 1:
+            raise SystemExit(f'no_data.csv row {ra} {dec} matches {len(hits)} pieces (expected 1)')
+        keep.remove(hits[0])
+    return keep
 
 
 # ---- names ----

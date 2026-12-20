@@ -1,0 +1,2 @@
+ra,dec,checked,note
+253.00964,17.48009,2026-12-20,"in the coverage map, but hips2fits has no pixels at any useful scale: a 1200 px cutout of the 0.018 deg frame (and of a 0.06 deg field) is blank; only a 40-80 px thumbnail shows a blur"
