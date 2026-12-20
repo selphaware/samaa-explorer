@@ -554,6 +554,7 @@ input[aria-invalid="true"] {
   position: absolute;
   right: 8px;
   bottom: 8px;
+  transform-origin: 50% 50%;
   filter: drop-shadow(0 0 1px #000);
 }
 
@@ -580,6 +581,14 @@ input[aria-invalid="true"] {
 
 .caption-survey {
   color: var(--vellum);
+}
+
+/* A plain fact about the field (no Webb picture after all), not an error: lilac, not the alert colour. */
+.caption-note {
+  margin-bottom: 6px;
+  padding-left: 9px;
+  border-left: 2px solid var(--webb);
+  color: var(--webb-bright);
 }
 
 /* SIMBAD ids pad with runs of spaces ("M  31"); show them as SIMBAD writes them. */

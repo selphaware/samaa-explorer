@@ -17,8 +17,9 @@ export const DEFAULT_SURVEY = 'CDS/P/DSS2/color';
 /**
  * Cutout URL for a TAN-projected ICRS image. `fov` is in degrees (largest image dimension).
  * `format` is always set: without it the service answers with FITS, which <img> cannot show.
+ * `rotation` (degrees, anticlockwise on the picture) is sent only when it is not zero.
  */
-export function cutoutUrl({ hips, ra, dec, fov, width = 800, height = 800, format = 'jpg' }) {
+export function cutoutUrl({ hips, ra, dec, fov, width = 800, height = 800, format = 'jpg', rotation = 0 }) {
   const params = new URLSearchParams({
     hips,
     ra: String(ra),
@@ -30,6 +31,7 @@ export function cutoutUrl({ hips, ra, dec, fov, width = 800, height = 800, forma
     coordsys: 'icrs',
     format,
   });
+  if (rotation) params.set('rotation_angle', String(rotation));
   return `${ENDPOINT}?${params}`;
 }
 

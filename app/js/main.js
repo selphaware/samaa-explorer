@@ -7,7 +7,7 @@ import { SURVEYS, DEFAULT_SURVEY, CREDIT as HIPS2FITS_CREDIT, fetchCutout } from
 import { coneSearch, fieldCensus } from './services/simbad.js';
 import { createSkyMap } from './skymap.js';
 import {
-  loadWebb, imagesInField, webbFrame, clearSurround, tighterFrame, WEBB_HIPS, WEBB_LABEL, WEBB_CREDIT, WEBB_SIZE_PX,
+  loadWebb, imagesInField, webbFrame, clearSurround, squaredFrame, WEBB_HIPS, WEBB_LABEL, WEBB_CREDIT, WEBB_SIZE_PX,
 } from './webb.js';
 
 const IMAGE_SIZE_PX = 800;
@@ -19,6 +19,7 @@ const STORAGE_CUSTOM = 'samaa.custom'; // {ra, dec, fov}: the raw strings as typ
 const STORAGE_LAST = 'samaa.lastPreset'; // 'custom' or a preset id; only 'custom' is restored on load
 const LINK_KEYS = ['ra', 'dec', 'fov', 'hips'];
 // Lengths the scale bar may take, in arcseconds (1″ … 5°); the longest one within a quarter of the field is used.
+const MIN_PICTURE_SHARE = 0.005; // a Webb cutout with less of its area drawn holds no picture
 const SCALE_STEPS_ARCSEC = [1, 2, 5, 10, 20, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 18000];
 
 const $ = (selector) => document.querySelector(selector);
@@ -46,6 +47,7 @@ const ui = {
   overlay: $('#sky-overlay'),
   scaleBar: $('#scale-bar'),
   scaleLabel: $('#scale-label'),
+  compass: $('#sky-overlay .compass'),
   caption: $('#image-caption'),
   imageError: $('#image-error'),
   tablePanel: $('#table-panel'),
@@ -509,7 +511,7 @@ async function showImages(view) {
     const frame = webbFrame(found.image, view);
     sources.webb = { kind: 'webb', status: 'loading', image: found.image, view: { ...view, ...frame } };
   }
-  const state = { view, sources, active: sources.webb ? 'webb' : 'survey', notice: '' };
+  const state = { view, sources, active: sources.webb ? 'webb' : 'survey', notice: '', note: '' };
   shown = state;
   ui.sourceSurvey.textContent = view.survey.label;
   ui.imagePanel.setAttribute('aria-busy', 'true');
@@ -534,36 +536,50 @@ async function loadSurvey(state) {
   if (shown === state && state.active === 'survey') showSource('survey');
 }
 
-// hips2fits paints the sky around a Webb image in a flat colour; that surround is made transparent here. The
-// shipped frames come from coarse coverage maps, so when the image fills less of the cutout than it
-// could, it is fetched once more, framed on what the first cutout showed. A cutout with (almost) no
-// image in it, or a failed request, falls back to the survey picture.
+// hips2fits paints the sky around a Webb image in a flat colour; that surround is made transparent here.
+// hips2fits draws north up, but most Webb pictures are turned on the sky, and the shipped frames come
+// from coarse coverage maps; so when the first cutout shows the picture turned, or filling less of the
+// frame than it could, it is fetched once more, turned square and framed on the picture. A cutout with
+// (almost) no picture in it is not an error: the coverage map lists a few spots that hips2fits cannot
+// draw, so the Webb choice is withdrawn quietly and the survey shown with a note. A failed request is
+// an error, reported with the service's words, and the survey picture is shown in its place.
 async function loadWebbImage(state) {
   const source = state.sources.webb;
   try {
     let frame = source.view;
     let result = await clearSurround(await fetchWebb(frame));
-    if (result.share < 0.005) throw new Error('hips2fits returned no Webb image data for this field');
-    const tighter = tighterFrame(frame, result.box, WEBB_SIZE_PX);
-    if (tighter) {
-      try {
-        const second = await clearSurround(await fetchWebb(tighter));
-        if (second.share >= 0.005) {
-          frame = { ...frame, ...tighter };
-          result = second;
+    if (result.share < MIN_PICTURE_SHARE) {
+      source.status = 'empty';
+    } else {
+      const squared = squaredFrame(frame, result.shape, WEBB_SIZE_PX);
+      if (squared) {
+        try {
+          const second = await clearSurround(await fetchWebb(squared));
+          if (second.share >= MIN_PICTURE_SHARE) {
+            frame = { ...frame, ...squared };
+            result = second;
+          }
+        } catch {
+          // the first cutout is still a good picture: keep it
         }
-      } catch {
-        // the first cutout is still a good picture: keep it
       }
+      source.view = frame;
+      source.url = keepUrl(result.blob);
+      source.status = 'ok';
     }
-    source.view = frame;
-    source.url = keepUrl(result.blob);
-    source.status = 'ok';
   } catch (err) {
     source.status = 'error';
     source.error = `Webb image error: ${err.message}`;
   }
   if (shown !== state) return;
+  if (source.status === 'empty') {
+    delete state.sources.webb;
+    const what = source.image.named ? source.image.name : 'a Webb image';
+    state.note = `No Webb picture here: the CDS coverage map lists ${what} in this field, but hips2fits returned no picture for it.`;
+    if (state.active === 'webb') showSource('survey');
+    else renderSourceSwitch(state);
+    return;
+  }
   if (source.status === 'error' && state.active === 'webb') {
     state.notice = `${source.error}. Showing the ${state.view.survey.label} survey image instead.`;
     showSource('survey');
@@ -572,8 +588,8 @@ async function loadWebbImage(state) {
 }
 
 // PNG, not JPEG: some Webb images carry transparency, which hips2fits's JPEG flattens onto white.
-function fetchWebb({ ra, dec, fov }) {
-  return fetchCutout({ hips: WEBB_HIPS, ra, dec, fov, width: WEBB_SIZE_PX, height: WEBB_SIZE_PX, format: 'png' });
+function fetchWebb({ ra, dec, fov, rotation = 0 }) {
+  return fetchCutout({ hips: WEBB_HIPS, ra, dec, fov, rotation, width: WEBB_SIZE_PX, height: WEBB_SIZE_PX, format: 'png' });
 }
 
 function keepUrl(blob) {
@@ -606,9 +622,9 @@ function showSource(kind) {
     if (shown !== state || state.active !== kind) return;
     setImageStatus('');
     const scale = scaleFor(view.fov);
-    showOverlay(scale);
+    showOverlay(scale, view.rotation ?? 0);
     if (kind === 'webb') renderWebbCaption(source, scale);
-    else renderCaption(view, scale);
+    else renderCaption(view, scale, state.note);
   }, (err) => {
     if (shown !== state || state.active !== kind) return;
     clearImage();
@@ -672,15 +688,24 @@ function scaleFor(fovDeg) {
   return { fraction: length / fovArcsec, label };
 }
 
-// Marks over the image: centre reticle, scale bar and the N/E arrows (hips2fits draws north up, east left).
-function showOverlay({ fraction, label }) {
+// Marks over the image: centre reticle, scale bar and the N/E arrows (hips2fits draws north up, east left;
+// a picture turned anticlockwise by `rotation` degrees turns the arrows with it).
+function showOverlay({ fraction, label }, rotation = 0) {
   ui.scaleBar.style.width = `${(fraction * 100).toFixed(3)}%`;
   ui.scaleLabel.textContent = label;
+  ui.compass.style.transform = rotation ? `rotate(${-rotation}deg)` : '';
   ui.overlay.hidden = false;
 }
 
+function orientation(rotation, scale) {
+  if (!rotation) return `North is up, east is left. The scale bar is ${scale.label} long.`;
+  const turn = `${Math.abs(rotation).toFixed(1)}° ${rotation > 0 ? 'anticlockwise' : 'clockwise'}`;
+  return `Turned ${turn} from north-up so the picture sits square; the arrows show north and east. `
+    + `The scale bar is ${scale.label} long.`;
+}
+
 function renderWebbCaption({ image, view }, scale) {
-  const { ra, dec, fov, target } = view;
+  const { ra, dec, fov, target, rotation = 0 } = view;
   const sourceLine = line('caption-survey', `${WEBB_LABEL} `);
   const hipsId = document.createElement('code');
   hipsId.textContent = WEBB_HIPS;
@@ -699,12 +724,12 @@ function renderWebbCaption({ image, view }, scale) {
     sourceLine,
     line('caption-coords',
       `Centre RA ${deg(ra, 6)}°, Dec ${signedDeg(dec, 6)}° (ICRS) · FoV ${fov}° · ${WEBB_SIZE_PX} × ${WEBB_SIZE_PX} px, TAN`),
-    line('caption-orient', `North is up, east is left. The scale bar is ${scale.label} long.`),
+    line('caption-orient', orientation(rotation, scale)),
     line('caption-credit', `${WEBB_CREDIT} ${HIPS2FITS_CREDIT}`),
   ].filter(Boolean));
 }
 
-function renderCaption({ ra, dec, fov, survey, target }, scale) {
+function renderCaption({ ra, dec, fov, survey, target }, scale, note = '') {
   const targetLine = line('caption-target', target ? `${target.label} · ` : 'Custom position');
   if (target) {
     const mainId = document.createElement('code');
@@ -724,6 +749,7 @@ function renderCaption({ ra, dec, fov, survey, target }, scale) {
     line('caption-orient', `North is up, east is left. The scale bar is ${scale.label} long.`),
     line('caption-credit', HIPS2FITS_CREDIT),
   );
+  if (note) ui.caption.prepend(line('caption-note', note));
 }
 
 function line(className, text) {
