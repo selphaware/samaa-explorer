@@ -79,12 +79,19 @@
         </div>
         <p id="image-error" class="alert" role="alert"></p>
         <figure class="image-figure">
-          <div id="image-sources" class="source-switch" role="group" aria-label="Picture shown" hidden>
-            <button type="button" id="source-webb" aria-pressed="true">
-              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M14.2 8L11.1 13.37H4.9L1.8 8L4.9 2.63H11.1Z"/></svg>
-              Webb image
+          <div class="image-tools">
+            <div id="image-sources" class="source-switch" role="group" aria-label="Picture shown" hidden>
+              <button type="button" id="source-webb" aria-pressed="true">
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M14.2 8L11.1 13.37H4.9L1.8 8L4.9 2.63H11.1Z"/></svg>
+                Webb image
+              </button>
+              <button type="button" id="source-survey" aria-pressed="false">Survey</button>
+            </div>
+            <button type="button" id="marks-toggle" class="marks-toggle" aria-controls="sky-overlay"
+                    title="The crosshair, scale bar, north and east arrows and the frame's ticks">
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M8 1.5v4M8 10.5v4M1.5 8h4M10.5 8h4"/></svg>
+              <span id="marks-toggle-label">Hide marks</span>
             </button>
-            <button type="button" id="source-survey" aria-pressed="false">Survey</button>
           </div>
           <div class="image-frame">
             <img id="sky-image" alt="" hidden>
