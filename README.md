@@ -70,11 +70,34 @@ exactly `Galaxies`, `Nebulae`, `Star clusters`, `Stars`, `Deep fields`, `Exotic 
 ICRS J2000 values on the day the tool ran. `--dry-run` resolves without writing, `--verbose` shows
 every lookup.
 
+## The sky map
+
+The image panel opens on a **Sky map** tab (`app/js/skymap.js`): the celestial sphere drawn on a
+canvas as seen from inside, north up and east left like the cutouts, with Hipparcos stars to
+magnitude 6, the IAU constellation figures, the Milky Way and every preset as an atlas symbol.
+The centre is always the target and a gold frame outlines the exact field a cutout of the current
+FoV covers. Drag to turn the sky, scroll or pinch to zoom, click a symbol to go to that preset, drag
+a frame corner or use the slider to change the FoV; **Explore this field** runs the query and
+switches to the **Survey image** tab. The map and the RA / Dec / FoV inputs follow each other:
+anything chosen on the map is written to the form as a Custom position (or selects the preset whose
+symbol was clicked), and anything typed or picked in the form moves the map. The map sends no
+request to CDS; it reads three files from the site itself:
+
+```
+app/data/sky/stars.json  app/data/sky/constellations.json  app/img/milkyway.png
+```
+
+They are generated, like the preset library, by `tools/build_sky_data.py` from the data folder of
+the d3-celestial package (BSD-3-Clause, Olaf Frohn); `app/data/sky/SOURCES.txt` lists the original
+catalogues and carries the licence.
+
 ## Acknowledgements
 
 - This research made use of hips2fits, a service provided by CDS.
 - This research has made use of the SIMBAD database, operated at CDS, Strasbourg, France
   (Wenger et al. 2000, A&AS 143, 9).
+- Star chart: Hipparcos stars (XHIP, Anderson & Francis 2012), the IAU constellation figures and
+  José R. Vieira's Milky Way Outline Catalog, as prepared by Olaf Frohn for d3-celestial.
 
 ## Architecture notes
 

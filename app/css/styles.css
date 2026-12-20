@@ -61,6 +61,18 @@
   display: none !important;
 }
 
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 html {
   -webkit-text-size-adjust: 100%;
   background: var(--night);
@@ -244,7 +256,8 @@ input[aria-invalid="true"] {
   background: var(--error-bg);
 }
 
-#explore {
+#explore,
+.explore-here {
   height: var(--control-h);
   min-width: 8.5rem;
   padding: 0 24px;
@@ -257,17 +270,20 @@ input[aria-invalid="true"] {
   cursor: pointer;
 }
 
-#explore:hover {
+#explore:hover,
+.explore-here:hover {
   background: var(--gold-bright);
   border-color: var(--gold-bright);
 }
 
-#explore:active {
+#explore:active,
+.explore-here:active {
   transform: translateY(1px);
 }
 
 /* Disabled reads as disabled without colour: dashed outline, no fill, label changes to "Loading…". */
-#explore:disabled {
+#explore:disabled,
+.explore-here:disabled {
   border-style: dashed;
   border-color: var(--gold-dim);
   background: transparent;
@@ -551,6 +567,249 @@ input[aria-invalid="true"] {
 
 .caption-coords {
   overflow-wrap: anywhere;
+}
+
+/* ---- the image panel's two views: the sky map (choose a field) and the survey image ---- */
+
+.view-switch {
+  display: flex;
+  gap: 24px;
+}
+
+.view-switch button {
+  padding: 0 0 5px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--muted);
+  font-family: var(--display);
+  font-size: 20px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.view-switch button:hover {
+  color: var(--vellum);
+}
+
+.view-switch button[aria-pressed="true"] {
+  border-bottom-color: var(--gold);
+  color: var(--vellum);
+}
+
+.image-panel[data-view="map"] #sky-image,
+.image-panel[data-view="map"] .frame-status,
+.image-panel[data-view="map"] .sky-overlay,
+.image-panel[data-view="map"] .caption,
+.image-panel[data-view="map"] #image-error,
+.image-panel[data-view="image"] .skymap,
+.image-panel[data-view="image"] .skymap-tools {
+  display: none !important;
+}
+
+/* The graduated margin measures the cutout; the map has no such scale, so its frame is plain. */
+.image-panel[data-view="map"] .image-frame {
+  background-image: none;
+}
+
+/* ---- sky map ---- */
+
+.skymap {
+  position: absolute;
+  inset: var(--frame-pad);
+  overflow: hidden;
+}
+
+.skymap canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none; /* drags and pinches turn and zoom the sky, not the page */
+  -webkit-tap-highlight-color: transparent;
+}
+
+.skymap canvas:active {
+  cursor: grabbing;
+}
+
+.skymap canvas:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: -2px;
+}
+
+.skymap-readout {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--vellum);
+  font-size: 12.5px;
+}
+
+.skymap-readout #skymap-readout {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+#skymap-readout span {
+  display: inline-block;
+  margin-right: 1.4em;
+  white-space: nowrap;
+}
+
+.readout-label {
+  margin-right: 6px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.skymap-zoom {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.skymap-zoom button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--rule-strong);
+  border-radius: 3px;
+  background: rgba(8, 13, 36, 0.78);
+  color: var(--vellum);
+  font-size: 19px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.skymap-zoom button:hover {
+  border-color: var(--gold);
+  color: var(--gold-bright);
+}
+
+.skymap-tip {
+  position: absolute;
+  margin: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--gold-dim);
+  border-radius: 3px;
+  background: rgba(8, 13, 36, 0.94);
+  color: var(--vellum);
+  font-size: 12.5px;
+  white-space: nowrap;
+  transform: translate(14px, -50%);
+  pointer-events: none;
+}
+
+.skymap-tip.flip {
+  transform: translate(calc(-100% - 14px), -50%);
+}
+
+.skymap-note {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  left: 12px;
+  margin: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--error-rule);
+  border-radius: 3px;
+  background: rgba(58, 22, 36, 0.92);
+  color: var(--error);
+  font-size: 13px;
+}
+
+.skymap-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px 18px;
+  margin-top: 14px;
+}
+
+.fov-control {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.fov-control label {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.fov-control input[type="range"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  accent-color: var(--gold);
+  cursor: pointer;
+}
+
+.fov-control output {
+  min-width: 8.5em;
+  color: var(--gold-bright);
+  font-family: var(--mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.skymap-help {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.help-touch {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .help-fine {
+    display: none;
+  }
+
+  .help-touch {
+    display: inline;
+  }
+}
+
+.skymap-legend {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: 4px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.skymap-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.skymap-legend svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 1.2;
 }
 
 /* ---- objects panel head: row count + sort ---- */
@@ -842,6 +1101,31 @@ input[aria-invalid="true"] {
     height: 52px;
   }
 
+  .skymap-tools {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .explore-here {
+    width: 100%;
+    font-size: 16px;
+  }
+
+  .fov-control output {
+    min-width: 6.5em;
+  }
+
+  .skymap-readout #skymap-readout {
+    font-size: 12px;
+  }
+
+  .view-switch {
+    gap: 20px;
+  }
+
+  .view-switch button {
+    font-size: 18px;
+  }
+
   .census li {
     white-space: normal;
   }
@@ -872,7 +1156,8 @@ input[aria-invalid="true"] {
     animation: none;
   }
 
-  #explore:active {
+  #explore:active,
+  .explore-here:active {
     transform: none;
   }
 }
