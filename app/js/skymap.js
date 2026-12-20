@@ -3,7 +3,8 @@
 // globe). The view is always centred on the target: the user turns the sky under a fixed reticle,
 // zooms, and sizes the field frame, which outlines exactly the area a cutout of that FoV covers.
 // It reads only the page's own data files and never calls a service; it changes the form only when
-// the user acts on the map (onPick / onPickPreset), never when the form moves it (setTarget).
+// the user acts on the map (onPick / onPickPreset / onPickWebb), never when the form moves it (setTarget).
+// Webb images are drawn as their outlines, or as hexagons where an outline would be too small to see.
 
 const DATA_URLS = {
   stars: 'data/sky/stars.json',
@@ -50,7 +51,12 @@ const STYLE = {
   halo: 'rgba(8, 13, 36, 0.88)',
   frame: '#f0cf85',
   frameShade: 'rgba(240, 207, 133, 0.07)',
+  webb: 'rgba(196, 172, 255, 0.92)',
+  webbFill: 'rgba(196, 172, 255, 0.12)',
+  webbSelected: '#e4d8ff',
+  webbLabel: 'rgba(222, 210, 255, 0.95)',
 };
+const WEBB_OUTLINE_MIN_PX = 12; // smaller outlines are drawn as a hexagon instead
 const FONT_UI = '"Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif';
 const FONT_DISPLAY = 'Marcellus, "Iowan Old Style", Georgia, serif';
 const FONT_MONO = 'ui-monospace, "SFMono-Regular", "Cascadia Mono", Consolas, monospace';
@@ -70,6 +76,7 @@ const DEC_STEPS = [30, 15, 10, 5, 2, 1, 0.5, 0.25, 1 / 6, 1 / 12, 1 / 30, 1 / 60
  * callbacks:
  *   onPick({ ra, dec, fov })   the user chose a field on the map (degrees); it is a Custom position
  *   onPickPreset(id)           the user chose a preset by its symbol
+ *   onPickWebb(id)             the user chose a Webb image by its outline or hexagon
  *   onExplore()                the user asked to explore the field (button, or Enter on the map)
  */
 export function createSkyMap(els, callbacks) {
@@ -81,15 +88,19 @@ export function createSkyMap(els, callbacks) {
   let selectedId = null;
   let filterIds = null; // Set of preset ids that match the preset filter, or null for all
   let presets = []; // { id, label, category, fov, x, y, z }
+  let webb = []; // { id, name, label, fov, x, y, z, rings: [[{ x, y, z }, …], …] }
+  let selectedWebbId = null;
+  let onScreenOutlines = []; // { webb, pts: [[sx, sy], …][] } for hit-testing inside an outline
   let size = { w: 0, h: 0, dpr: 1 };
   let active = false;
   let frameRequested = false;
   let flight = null;
   let hovered = null;
-  let onScreenMarkers = []; // { preset, sx, sy } for hit-testing, refreshed every frame
+  let onScreenMarkers = []; // { preset | webb, sx, sy, label } for hit-testing, refreshed every frame
   let lastReadout = '';
   let gesture = null; // the pointer gesture in progress: pan, resize or pinch
   const pointers = new Map();
+  let pointerAt = { sx: 0, sy: 0 }; // last hover position, where an outline's tooltip goes
 
   // Loaded data (all optional: the map still works without them).
   let stars = null; // { x, y, z, radius, bucket } typed arrays
@@ -124,6 +135,18 @@ export function createSkyMap(els, callbacks) {
       presets = list.map((p) => ({ id: p.id, label: p.label, category: p.category, fov: p.fov, ...vector(p.ra * DEG, p.dec * DEG) }));
       invalidate();
     },
+    /** The Webb images to draw: { id, name, named, ra, dec, fov, outline: rings of [ra, dec] }. */
+    setWebb(list) {
+      webb = list.map((w) => ({
+        id: w.id,
+        name: w.name,
+        label: w.named ? w.name : 'Webb image',
+        fov: w.fov,
+        ...vector(w.ra * DEG, w.dec * DEG),
+        rings: w.outline.map((ring) => ring.map(([ra, dec]) => vector(ra * DEG, dec * DEG))),
+      }));
+      invalidate();
+    },
     /** Only these preset ids stand out (the preset filter's matches); null shows them all. */
     setFilter(ids) {
       filterIds = ids;
@@ -131,19 +154,22 @@ export function createSkyMap(els, callbacks) {
     },
     /**
      * Move the map to a target set by the form. Never calls back: the form already holds it.
-     * { ra, dec, fov } in degrees; presetId highlights that preset (null for Custom).
+     * { ra, dec, fov } in degrees; presetId highlights that preset (null for Custom), webbId that Webb image.
      */
-    setTarget({ ra, dec, fov: newFov, presetId = null }, { animate = false } = {}) {
+    setTarget({ ra, dec, fov: newFov, presetId = null, webbId = null }, { animate = false, fit = false } = {}) {
       selectedId = presetId;
+      selectedWebbId = webbId;
       fov = clampFov(newFov);
       syncFovControl();
       const dest = { ra: ra * DEG, dec: dec * DEG };
       const goal = flight ? flight.to : view;
-      if (angleBetween(goal, dest) < 1e-6) {
+      // `fit` zooms in until the frame is a readable size (never out).
+      const zoom = fit ? Math.max(goal.zoom, zoomForFrame(fov)) : goal.zoom;
+      if (angleBetween(goal, dest) < 1e-6 && Math.abs(zoom - goal.zoom) < 1e-9) {
         invalidate();
         return;
       }
-      if (animate) flyTo({ ...dest, zoom: view.zoom });
+      if (animate || fit) flyTo({ ...dest, zoom });
       else {
         cancelFlight();
         view.ra = dest.ra;
@@ -460,8 +486,9 @@ export function createSkyMap(els, callbacks) {
 
     // Label boxes already drawn, so later labels can avoid them; starts with the zoom buttons' corner.
     const placed = [{ x: w - 52, y: 0, w: 52, h: 134 }];
+    const smallWebb = drawWebbOutlines(B, R);
     const frame = drawFrame(R, placed);
-    drawMarkersAndLabels(B, R, placed, frame);
+    drawMarkersAndLabels(B, R, placed, frame, smallWebb);
     drawConstellationNames(B, R, placed);
     drawGridLabels(B, R, extent, placed);
     updateReadout();
@@ -791,7 +818,55 @@ export function createSkyMap(els, callbacks) {
     return { hf, resizable, box };
   }
 
-  function drawMarkersAndLabels(B, R, placed, frame) {
+  // Webb images large enough on screen are drawn as their outlines (and can be clicked inside); the
+  // others are returned, to be drawn as hexagons with the preset symbols.
+  function drawWebbOutlines(B, R) {
+    onScreenOutlines = [];
+    const small = [];
+    for (const item of webb) {
+      const c = project(item, B, R);
+      if (!c.front) continue;
+      const reachPx = R * Math.sin(item.fov * DEG) + 20;
+      if (c.sx < -reachPx || c.sy < -reachPx || c.sx > size.w + reachPx || c.sy > size.h + reachPx) continue;
+      const rings = [];
+      let x0 = Infinity;
+      let y0 = Infinity;
+      let x1 = -Infinity;
+      let y1 = -Infinity;
+      let behind = false;
+      for (const ring of item.rings) {
+        const pts = ring.map((v) => {
+          const p = project(v, B, R);
+          if (!p.front) behind = true;
+          x0 = Math.min(x0, p.sx);
+          y0 = Math.min(y0, p.sy);
+          x1 = Math.max(x1, p.sx);
+          y1 = Math.max(y1, p.sy);
+          return [p.sx, p.sy];
+        });
+        rings.push(pts);
+      }
+      if (behind || Math.max(x1 - x0, y1 - y0) < WEBB_OUTLINE_MIN_PX) {
+        small.push({ webb: item, sx: c.sx, sy: c.sy });
+        continue;
+      }
+      const isSelected = item.id === selectedWebbId;
+      ctx.beginPath();
+      for (const pts of rings) {
+        pts.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+        ctx.closePath();
+      }
+      ctx.fillStyle = STYLE.webbFill;
+      ctx.fill();
+      ctx.lineWidth = isSelected || item === hovered ? 1.8 : 1.2;
+      ctx.strokeStyle = isSelected || item === hovered ? STYLE.webbSelected : STYLE.webb;
+      ctx.stroke();
+      onScreenOutlines.push({ webb: item, rings, sx: (x0 + x1) / 2, sy: y0, label: item.label, fov: item.fov });
+    }
+    return small;
+  }
+
+  function drawMarkersAndLabels(B, R, placed, frame, smallWebb) {
     const cx = size.w / 2;
     const cy = size.h / 2;
     const s = Math.min(6.5, 4 + 0.5 * Math.log2(view.zoom));
@@ -801,11 +876,19 @@ export function createSkyMap(els, callbacks) {
       const p = project(preset, B, R);
       if (!p.front || p.sx < -10 || p.sy < -10 || p.sx > size.w + 10 || p.sy > size.h + 10) continue;
       const matches = !filterIds || filterIds.has(preset.id);
-      visible.push({ preset, sx: p.sx, sy: p.sy, matches });
+      visible.push({ preset, sx: p.sx, sy: p.sy, matches, label: preset.label, fov: preset.fov });
     }
     // Faded symbols first, then the matching ones, then the selected one on top.
     const order = (m) => (m.preset.id === selectedId ? 2 : m.matches ? 1 : 0);
     visible.sort((a, b) => order(a) - order(b));
+    for (const m of smallWebb) {
+      if (m.sx < -10 || m.sy < -10 || m.sx > size.w + 10 || m.sy > size.h + 10) continue;
+      const isSelected = m.webb.id === selectedWebbId;
+      ctx.lineWidth = isSelected ? 1.8 : 1.2;
+      ctx.strokeStyle = isSelected || m.webb === hovered ? STYLE.webbSelected : STYLE.webb;
+      drawHexagon(ctx, m.sx, m.sy, isSelected ? s + 1 : s);
+      onScreenMarkers.push({ ...m, label: m.webb.label, fov: m.webb.fov });
+    }
     for (const m of visible) {
       const isSelected = m.preset.id === selectedId;
       ctx.lineWidth = isSelected ? 1.8 : 1.2;
@@ -814,25 +897,30 @@ export function createSkyMap(els, callbacks) {
       if (m.matches || isSelected) onScreenMarkers.push(m);
     }
 
-    // Labels: the selected preset always; the others when few enough are on screen to read.
+    // Labels: the selected preset or Webb image always; the others when few enough are on screen to read.
     ctx.font = `12px ${FONT_UI}`;
-    const selected = visible.find((m) => m.preset.id === selectedId);
+    const selected = visible.find((m) => m.preset.id === selectedId)
+      ?? [...onScreenMarkers, ...onScreenOutlines].find((m) => m.webb && m.webb.id === selectedWebbId);
     if (selected) {
-      const atCentre = Math.hypot(selected.sx - cx, selected.sy - cy) < 3;
+      const colour = selected.webb ? STYLE.webbSelected : STYLE.selected;
+      const atCentre = Math.hypot(selected.sx - cx, selected.sy - cy) < 3 || selected.rings;
       if (atCentre) {
-        const below = drawText(selected.preset.label, cx, cy + frame.box + 16, STYLE.selected, placed, 2, 'center');
-        if (!below) drawText(selected.preset.label, cx, cy - frame.box - 8, STYLE.selected, placed, 2, 'center', true);
-      } else placeLabel(selected, s, placed, STYLE.selected, true);
+        const below = drawText(selected.label, cx, cy + frame.box + 16, colour, placed, 2, 'center');
+        if (!below) drawText(selected.label, cx, cy - frame.box - 8, colour, placed, 2, 'center', true);
+      } else placeLabel(selected, s, placed, colour, true);
     }
-    const candidates = onScreenMarkers.filter((m) => m.preset.id !== selectedId);
+    const candidates = [...onScreenMarkers, ...onScreenOutlines].filter((m) => m !== selected);
     if (candidates.length <= 40 || view.zoom >= 10) {
-      candidates.sort((a, b) => b.preset.fov - a.preset.fov); // larger objects first
-      for (const m of candidates.slice(0, 60)) placeLabel(m, s, placed, STYLE.label, false);
+      candidates.sort((a, b) => b.fov - a.fov); // larger objects first
+      for (const m of candidates.slice(0, 60)) {
+        if (m.rings) drawText(m.label, m.sx, m.sy - 6, STYLE.webbLabel, placed, 2, 'center');
+        else placeLabel(m, s, placed, m.webb ? STYLE.webbLabel : STYLE.label, false);
+      }
     }
   }
 
   function placeLabel(m, s, placed, colour, force) {
-    const text = m.preset.label;
+    const text = m.label;
     const tw = ctx.measureText(text).width;
     const gap = s + 5;
     const options = [
@@ -1006,6 +1094,7 @@ export function createSkyMap(els, callbacks) {
     view.ra = (((view.ra + dx / (R * Math.max(0.08, Math.cos(view.dec)))) % TAU) + TAU) % TAU;
     view.dec = Math.max(-HALF_PI + 1e-6, Math.min(HALF_PI - 1e-6, view.dec + dy / R));
     selectedId = null;
+    selectedWebbId = null;
     invalidate();
   }
 
@@ -1029,28 +1118,40 @@ export function createSkyMap(els, callbacks) {
     const f = (2 * Math.atan(Math.tan(psi) / Math.SQRT2)) / DEG;
     fov = Math.max(FOV_MIN, Math.min(FOV_MAX, Number(f.toPrecision(2))));
     selectedId = null;
+    selectedWebbId = null;
     syncFovControl();
     invalidate();
   }
 
+  // The symbol under the pointer; a preset wins over a Webb hexagon at (nearly) the same place, and
+  // either wins over the inside of a Webb outline.
   function markerAt(pos, pointerType) {
     const reach = pointerType === 'mouse' ? 10 : 20;
     let best = null;
     let bestD = reach;
     for (const m of onScreenMarkers) {
-      const d = Math.hypot(m.sx - pos.x, m.sy - pos.y);
+      const d = Math.hypot(m.sx - pos.x, m.sy - pos.y) + (m.webb ? 3 : 0);
       if (d <= bestD) {
         best = m;
         bestD = d;
       }
     }
-    return best;
+    if (best) return best;
+    for (let k = onScreenOutlines.length - 1; k >= 0; k -= 1) {
+      const o = onScreenOutlines[k];
+      if (o.rings.some((pts) => inside(pts, pos.x, pos.y))) return o;
+    }
+    return null;
   }
 
   function tap(pos, pointerType) {
     const m = markerAt(pos, pointerType);
-    if (m) {
+    if (m?.preset) {
       choosePreset(m.preset);
+      return;
+    }
+    if (m?.webb) {
+      chooseWebb(m.webb);
       return;
     }
     const sky = unproject(pos.x, pos.y);
@@ -1061,6 +1162,7 @@ export function createSkyMap(els, callbacks) {
 
   function choosePreset(preset) {
     selectedId = preset.id;
+    selectedWebbId = null;
     fov = clampFov(preset.fov);
     syncFovControl();
     const sky = toRaDec(preset);
@@ -1069,7 +1171,20 @@ export function createSkyMap(els, callbacks) {
     announce();
   }
 
+  // The frame snaps to the Webb image, which becomes the Custom position.
+  function chooseWebb(item) {
+    selectedId = null;
+    selectedWebbId = item.id;
+    fov = clampFov(item.fov);
+    syncFovControl();
+    const sky = toRaDec(item);
+    flyTo({ ...sky, zoom: Math.max(view.zoom, zoomForFrame(fov)) });
+    callbacks.onPickWebb(item.id);
+    announce();
+  }
+
   function hover(pos) {
+    pointerAt = { sx: pos.x, sy: pos.y };
     if (handleAt(pos)) {
       els.canvas.style.cursor = (pos.x - size.w / 2) * (pos.y - size.h / 2) > 0 ? 'nwse-resize' : 'nesw-resize';
       setHovered(null);
@@ -1081,13 +1196,14 @@ export function createSkyMap(els, callbacks) {
   }
 
   function setHovered(m) {
-    const next = m ? m.preset : null;
+    const next = m ? (m.preset ?? m.webb) : null;
     if (next === hovered) return;
     hovered = next;
     if (m) {
-      els.tip.textContent = `${m.preset.label} · ${m.preset.category}`;
-      els.tip.style.left = `${m.sx}px`;
-      els.tip.style.top = `${m.sy}px`;
+      els.tip.textContent = m.preset ? `${m.preset.label} · ${m.preset.category}` : `${m.webb.name} · Webb image`;
+      const at = m.rings ? pointerAt : m;
+      els.tip.style.left = `${at.sx}px`;
+      els.tip.style.top = `${at.sy}px`;
       els.tip.classList.toggle('flip', m.sx > size.w * 0.6);
       els.tip.hidden = false;
     } else hideTip();
@@ -1101,11 +1217,13 @@ export function createSkyMap(els, callbacks) {
   // The current centre and frame become the form's Custom position.
   function commit() {
     selectedId = null;
+    selectedWebbId = null;
     commitTarget({ ra: view.ra, dec: view.dec });
   }
 
   function commitTarget({ ra, dec }) {
     selectedId = null;
+    selectedWebbId = null;
     callbacks.onPick({ ra: ra / DEG, dec: dec / DEG, fov });
     announce({ ra, dec });
   }
@@ -1154,6 +1272,7 @@ export function createSkyMap(els, callbacks) {
     els.fov.addEventListener('input', () => {
       fov = FOV_STEPS[Number(els.fov.value)];
       selectedId = null;
+      selectedWebbId = null;
       els.fovValue.textContent = formatFov(fov);
       invalidate();
     });
@@ -1278,6 +1397,31 @@ export function drawSymbol(c, category, x, y, s) {
   }
   c.stroke();
   c.setLineDash([]);
+}
+
+/** A Webb image too small to outline: a hexagon, like one of the telescope's mirror segments. */
+export function drawHexagon(c, x, y, s) {
+  const r = s * 1.2;
+  c.beginPath();
+  for (let k = 0; k < 6; k += 1) {
+    const a = (Math.PI / 3) * k;
+    const px = x + r * Math.cos(a);
+    const py = y + r * Math.sin(a);
+    if (k) c.lineTo(px, py);
+    else c.moveTo(px, py);
+  }
+  c.closePath();
+  c.stroke();
+}
+
+function inside(pts, x, y) {
+  let hit = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i, i += 1) {
+    const [xi, yi] = pts[i];
+    const [xj, yj] = pts[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) hit = !hit;
+  }
+  return hit;
 }
 
 // ---- formatting ----

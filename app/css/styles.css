@@ -40,6 +40,8 @@
   --gold-bright: #f0cf85;
   --gold-dim: #8f7a4a;
   --star: #a9cdf5;
+  --webb: #c4acff;
+  --webb-bright: #e4d8ff;
   --error: #ffb9ab;
   --error-bg: #3a1624;
   --error-rule: #7d3243;
@@ -292,8 +294,16 @@ input[aria-invalid="true"] {
   transform: none;
 }
 
-.controls-hint {
+/* The two notes share one line where there is room, so the Webb note appearing does not move the page. */
+.controls-notes {
+  display: flex;
   flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 28px;
+}
+
+.controls-hint {
   margin: 0;
   font-size: 12.5px;
   color: var(--muted);
@@ -301,6 +311,27 @@ input[aria-invalid="true"] {
 
 .controls .alert {
   flex-basis: 100%;
+}
+
+/* Says, before Explore, that the field holds a Webb image (and that Explore will show it first). */
+.webb-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--webb-bright);
+  font-size: 13.5px;
+}
+
+.webb-hint[hidden] {
+  display: none;
+}
+
+.webb-hint svg {
+  flex: none;
+  fill: none;
+  stroke: var(--webb);
+  stroke-width: 1.3;
 }
 
 /* ---- alerts ---- */
@@ -569,6 +600,51 @@ input[aria-invalid="true"] {
   overflow-wrap: anywhere;
 }
 
+/* ---- which picture of the field: the Webb image or the survey cutout ---- */
+
+.source-switch {
+  display: inline-flex;
+  margin-bottom: 10px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 3px;
+}
+
+.source-switch[hidden] {
+  display: none;
+}
+
+.source-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.source-switch button + button {
+  border-left: 1px solid var(--rule-strong);
+}
+
+.source-switch button:hover {
+  color: var(--vellum);
+}
+
+.source-switch button[aria-pressed="true"] {
+  background: var(--raised);
+  color: var(--vellum);
+}
+
+.source-switch svg {
+  fill: none;
+  stroke: var(--webb);
+  stroke-width: 1.4;
+}
+
 /* ---- the image panel's two views: the sky map (choose a field) and the survey image ---- */
 
 .view-switch {
@@ -597,6 +673,7 @@ input[aria-invalid="true"] {
   color: var(--vellum);
 }
 
+.image-panel[data-view="map"] .source-switch,
 .image-panel[data-view="map"] #sky-image,
 .image-panel[data-view="map"] .frame-status,
 .image-panel[data-view="map"] .sky-overlay,
@@ -765,6 +842,37 @@ input[aria-invalid="true"] {
   font-variant-numeric: tabular-nums;
 }
 
+.webb-control {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.webb-control[hidden] {
+  display: none;
+}
+
+.webb-control label {
+  color: var(--webb-bright);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.webb-control select {
+  flex: 0 1 26rem;
+  min-width: 0;
+  height: 34px;
+  border-color: color-mix(in srgb, var(--webb) 45%, var(--rule-strong));
+}
+
+.webb-control select:hover,
+.webb-control select:focus-visible {
+  border-color: var(--webb);
+}
+
 .skymap-help {
   grid-column: 1 / -1;
   margin: 0;
@@ -810,6 +918,10 @@ input[aria-invalid="true"] {
   fill: none;
   stroke: var(--gold);
   stroke-width: 1.2;
+}
+
+.skymap-legend .legend-webb svg {
+  stroke: var(--webb);
 }
 
 /* ---- objects panel head: row count + sort ---- */
@@ -1058,9 +1170,14 @@ input[aria-invalid="true"] {
 
   .field-preset,
   #explore,
-  .controls-hint,
+  .controls-notes,
   .controls .alert {
     grid-column: 1 / -1;
+  }
+
+  .webb-control select {
+    flex: 1 1 auto;
+    height: 40px;
   }
 
   .field-coord {

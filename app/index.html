@@ -58,21 +58,34 @@
         <select id="survey" name="survey"></select>
       </div>
       <button id="explore" type="submit">Explore</button>
-      <p class="controls-hint">Coordinates are ICRS, in decimal degrees. FoV is the width of the image.</p>
+      <div class="controls-notes">
+        <p class="controls-hint">Coordinates are ICRS, in decimal degrees. FoV is the width of the image.</p>
+        <p id="webb-hint" class="webb-hint" hidden>
+          <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M14.2 8L11.1 13.37H4.9L1.8 8L4.9 2.63H11.1Z"/></svg>
+          <span id="webb-hint-text"></span>
+        </p>
+      </div>
       <p id="form-error" class="alert" role="alert"></p>
     </form>
 
     <main class="workspace">
       <section id="image-panel" class="panel image-panel" aria-labelledby="image-heading" data-view="map">
         <div class="panel-head">
-          <h2 id="image-heading" class="visually-hidden">Sky map and survey image</h2>
+          <h2 id="image-heading" class="visually-hidden">Sky map and image</h2>
           <div class="view-switch" role="group" aria-label="Show in this panel">
             <button type="button" id="view-map" aria-pressed="true">Sky map</button>
-            <button type="button" id="view-image" aria-pressed="false">Survey image</button>
+            <button type="button" id="view-image" aria-pressed="false">Image</button>
           </div>
         </div>
         <p id="image-error" class="alert" role="alert"></p>
         <figure class="image-figure">
+          <div id="image-sources" class="source-switch" role="group" aria-label="Picture shown" hidden>
+            <button type="button" id="source-webb" aria-pressed="true">
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M14.2 8L11.1 13.37H4.9L1.8 8L4.9 2.63H11.1Z"/></svg>
+              Webb image
+            </button>
+            <button type="button" id="source-survey" aria-pressed="false">Survey</button>
+          </div>
           <div class="image-frame">
             <img id="sky-image" alt="" hidden>
             <p id="image-status" class="frame-status">Pick a preset or enter coordinates, then press Explore.</p>
@@ -110,9 +123,15 @@
               <output id="skymap-fov-value" for="skymap-fov"></output>
             </div>
             <button type="button" id="skymap-explore" class="explore-here">Explore this field</button>
+            <div class="webb-control">
+              <label for="webb">Webb images</label>
+              <select id="webb" autocomplete="off" disabled>
+                <option value="">Go to a Webb image…</option>
+              </select>
+            </div>
             <p class="skymap-help">
-              <span class="help-fine">Drag to turn the sky and scroll to zoom. Click a symbol to go to that object, or drag a corner of the frame to resize it.</span>
-              <span class="help-touch">Drag to turn the sky and pinch to zoom. Tap a symbol to go to that object.</span>
+              <span class="help-fine">Drag to turn the sky and scroll to zoom. Click a symbol or a Webb outline to go there, or drag a corner of the frame to resize it.</span>
+              <span class="help-touch">Drag to turn the sky and pinch to zoom. Tap a symbol or a Webb outline to go there.</span>
             </p>
             <ul class="skymap-legend" aria-label="Map symbols">
               <li><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><ellipse cx="8" cy="8" rx="6" ry="2.75" transform="rotate(-28.6 8 8)"/></svg>Galaxies</li>
@@ -121,6 +140,7 @@
               <li><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M10.5 8h4.25M5.5 8H1.25M8 10.5v4.25M8 5.5V1.25"/></svg>Stars</li>
               <li><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="3.25" y="3.25" width="9.5" height="9.5" stroke-dasharray="2.2 2"/></svg>Deep fields</li>
               <li><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 1.75L14.25 8L8 14.25L1.75 8Z"/></svg>Exotic &amp; high-energy</li>
+              <li class="legend-webb"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M14.2 8L11.1 13.37H4.9L1.8 8L4.9 2.63H11.1Z"/></svg>Webb images</li>
             </ul>
             <p id="skymap-live" class="visually-hidden" aria-live="polite"></p>
           </div>
@@ -166,6 +186,7 @@
     <footer class="credits">
       <p>This research made use of hips2fits, a service provided by CDS.</p>
       <p>This research has made use of the SIMBAD database, operated at CDS, Strasbourg, France (Wenger et al. 2000, A&amp;AS 143, 9).</p>
+      <p>Webb images: NASA, ESA, CSA, STScI, via <a href="https://esawebb.org/images/" rel="noopener">ESA/Webb</a>, under <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">CC BY 4.0</a> (each image’s full credit is on its ESA/Webb page), from the CDS HiPS “JWST Outreach images” (ODbL), snapshot of April 2025. hips2fits crops and reprojects them; this page makes their blank surround transparent.</p>
       <p>Star chart: Hipparcos stars to magnitude 6, the IAU constellation figures and José R. Vieira’s Milky Way outlines, as prepared by Olaf Frohn for d3-celestial (BSD licence; <a href="data/sky/SOURCES.txt">sources</a>).</p>
       <p class="credits-home">Samaa Explorer is part of the <a href="https://selpha.com/">SelphaWare lab</a>. The <a href="https://github.com/selphaware/samaa-explorer" rel="noopener">source is on GitHub</a>.</p>
     </footer>

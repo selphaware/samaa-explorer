@@ -1,0 +1,86 @@
+name,basis,ra,dec,note
+Extended Groth Strip (CEERS),preset:egs,,,the CEERS mosaic; the HiPS was started from CEERS1.jpg
+GOODS-South deep field (JADES),preset:hudf,,,holds the Hubble Ultra Deep Field
+GOODS-North deep field,preset:goods-n,,,
+"SMACS 0723, Webb's First Deep Field",preset:smacs-0723,,,
+"Abell 2744, Pandora's Cluster",preset:abell-2744,,,
+MACS J0416.1-2403,preset:macs-j0416,,,
+El Gordo galaxy cluster,preset:el-gordo,,,
+COSMOS field (part),position,150.10,2.34,inside the 1.4-degree COSMOS field; the field's centre (150.12 +2.21) is 0.14 deg away
+Cassiopeia A,preset:cas-a,,,
+Stephan's Quintet,preset:stephans-quintet,,,
+Westerlund 1,preset:westerlund-1,,,
+Tarantula Nebula,preset:c103,,,
+"Pillars of Creation, Eagle Nebula (M16)",preset:m16,,,
+Crab Nebula (M1),preset:m1,,,
+Barnard's Galaxy (NGC 6822),preset:c57,,,
+M106,preset:m106,,,
+Sombrero Galaxy (M104),preset:m104,,,
+NGC 4449,preset:c21,,,
+Whirlpool Galaxy (M51),preset:m51,,,
+Southern Pinwheel Galaxy (M83),preset:m83,,,
+Phantom Galaxy (M74),preset:m74,,,
+Southern Ring Nebula (NGC 3132),preset:c74,,,
+M95,preset:m95,,,
+M99,preset:m99,,,
+M66,preset:m66,,,
+Horsehead Nebula,preset:horsehead-nebula,,,
+Ring Nebula (M57),preset:m57,,,
+"Orion Bar, Orion Nebula (M42)",position,83.84,-5.42,the Orion Bar ridge south-east of the Trapezium; M42's own centre is 0.03 deg away
+Cartwheel Galaxy,preset:cartwheel-galaxy,,,
+M61,preset:m61,,,
+M100,preset:m100,,,
+Cigar Galaxy (M82),preset:m82,,,
+SN 1987A,preset:sn-1987a,,,
+"Cosmic Cliffs, NGC 3324",catalogue:NGC 3324,,,
+NGC 1333,catalogue:NGC 1333,,,
+IC 348,catalogue:IC 348,,,
+NGC 1514,catalogue:NGC 1514,,,
+NGC 2207 and IC 2163,catalogue:NGC 2207,,,
+"Arp 142, the Penguin and the Egg",catalogue:NGC 2936,,,NGC 2936 and NGC 2937
+NGC 602 (Small Magellanic Cloud),catalogue:NGC 602,,,
+Chamaeleon I dark cloud,catalogue:Ced 110,,,
+NGC 1433,catalogue:NGC 1433,,,
+NGC 5068,catalogue:NGC 5068,,,
+NGC 2566,catalogue:NGC 2566,,,
+NGC 1512,catalogue:NGC 1512,,,
+NGC 1566,catalogue:NGC 1566,,,
+NGC 1365,catalogue:NGC 1365,,,
+NGC 1300,catalogue:NGC 1300,,,
+NGC 1672,catalogue:NGC 1672,,,
+NGC 2283,catalogue:NGC 2283,,,
+NGC 2090,catalogue:NGC 2090,,,
+NGC 6440 (globular cluster),catalogue:NGC 6440,,,
+L483 protostar,catalogue:LDN 483,,,
+NGC 7496,catalogue:NGC 7496,,,
+IC 5332,catalogue:IC 5332,,,
+NGC 1559,catalogue:NGC 1559,,,
+NGC 5468,catalogue:NGC 5468,,,
+NGC 4535,catalogue:NGC 4535,,,
+NGC 2835,catalogue:NGC 2835,,,
+NGC 1087,catalogue:NGC 1087,,,
+NGC 7469,catalogue:NGC 7469,,,
+IC 1623,catalogue:IC 1623,,,
+NGC 3256,catalogue:NGC 3256,,,
+Arp 220,catalogue:IC 4553,,,
+NGC 1385,catalogue:NGC 1385,,,
+Wolf–Lundmark–Melotte galaxy (WLM),catalogue:PGC 143,,,an outer field; the galaxy's centre is 0.04 deg away
+Rho Ophiuchi cloud complex,position,246.64,-24.39,
+HH 46/47,position,126.43,-51.01,Herbig–Haro objects 46 and 47
+Serpens Main,position,277.46,1.25,the Serpens Nebula star-forming cloud
+NGC 346 (Small Magellanic Cloud),position,14.77,-72.18,
+Spiderweb protocluster,position,175.20,-26.49,around the Spiderweb galaxy PKS 1138-262
+Sagittarius C (Galactic Centre),position,266.16,-29.47,
+HH 211,position,55.98,32.01,
+L1527 protostar,position,69.97,26.05,
+HH 30,position,67.91,18.21,
+NGC 604 (Triangulum Galaxy),position,23.64,30.78,
+N79 (Large Magellanic Cloud),position,72.99,-69.38,
+MACS J0417.5-1154,position,64.39,-11.91,galaxy cluster
+"WHL0137-08, home of Earendel",position,24.36,-8.46,galaxy cluster lensing the Sunrise Arc
+RX J2129.6+0005,position,322.42,0.09,galaxy cluster
+MACS J0138.0-2155,position,24.52,-21.93,galaxy cluster
+MACS J1423.8+2404,position,215.95,24.08,galaxy cluster
+RX J1131-1231,position,172.96,-12.53,gravitationally lensed quasar
+II Zw 96,position,314.35,17.13,merging galaxies
+I Zw 18,position,143.51,55.24,dwarf galaxy
