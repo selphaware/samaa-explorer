@@ -609,11 +609,18 @@ input[aria-invalid="true"] {
   overflow-wrap: anywhere;
 }
 
-/* ---- which picture of the field: the Webb image or the survey cutout ---- */
+/* ---- above the picture: which picture of the field (Webb or survey), and the marks toggle ---- */
+
+.image-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+}
 
 .source-switch {
   display: inline-flex;
-  margin-bottom: 10px;
   border: 1px solid var(--rule-strong);
   border-radius: 3px;
 }
@@ -654,6 +661,45 @@ input[aria-invalid="true"] {
   stroke-width: 1.4;
 }
 
+.marks-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  margin-left: auto;
+  padding: 0 12px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.marks-toggle:hover {
+  color: var(--vellum);
+}
+
+.marks-toggle svg {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
+
+.image-panel[data-marks="off"] .marks-toggle svg {
+  stroke: var(--muted);
+}
+
+/* Marks hidden: the picture alone, without crosshair, scale bar, arrows or the frame's graduations. */
+.image-panel[data-marks="off"] .sky-overlay {
+  display: none !important;
+}
+
+.image-panel[data-marks="off"] .image-frame {
+  background-image: none;
+}
+
 /* ---- the image panel's two views: the sky map (choose a field) and the survey image ---- */
 
 .view-switch {
@@ -682,7 +728,7 @@ input[aria-invalid="true"] {
   color: var(--vellum);
 }
 
-.image-panel[data-view="map"] .source-switch,
+.image-panel[data-view="map"] .image-tools,
 .image-panel[data-view="map"] #sky-image,
 .image-panel[data-view="map"] .frame-status,
 .image-panel[data-view="map"] .sky-overlay,
@@ -1187,6 +1233,17 @@ input[aria-invalid="true"] {
   .webb-control select {
     flex: 1 1 auto;
     height: 40px;
+  }
+
+  /* Narrow screens: the picture switch and the marks toggle share one line. */
+  .image-tools {
+    column-gap: 8px;
+  }
+
+  .source-switch button,
+  .marks-toggle {
+    gap: 6px;
+    padding: 0 9px;
   }
 
   .field-coord {

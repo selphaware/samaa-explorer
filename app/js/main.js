@@ -17,6 +17,7 @@ const SIMBAD_OBJECT_PAGE = 'https://simbad.cds.unistra.fr/simbad/sim-id?Ident=';
 const CUSTOM = 'custom'; // value of select#preset's first option
 const STORAGE_CUSTOM = 'samaa.custom'; // {ra, dec, fov}: the raw strings as typed
 const STORAGE_LAST = 'samaa.lastPreset'; // 'custom' or a preset id; only 'custom' is restored on load
+const STORAGE_MARKS = 'samaa.marks'; // 'off' when the viewer hid the marks drawn over the picture
 const LINK_KEYS = ['ra', 'dec', 'fov', 'hips'];
 // Lengths the scale bar may take, in arcseconds (1″ … 5°); the longest one within a quarter of the field is used.
 const MIN_PICTURE_SHARE = 0.005; // a Webb cutout with less of its area drawn holds no picture
@@ -48,6 +49,8 @@ const ui = {
   scaleBar: $('#scale-bar'),
   scaleLabel: $('#scale-label'),
   compass: $('#sky-overlay .compass'),
+  marksToggle: $('#marks-toggle'),
+  marksToggleLabel: $('#marks-toggle-label'),
   caption: $('#image-caption'),
   imageError: $('#image-error'),
   tablePanel: $('#table-panel'),
@@ -122,6 +125,12 @@ ui.webb.addEventListener('change', () => {
 });
 ui.sourceWebb.addEventListener('click', () => showSource('webb'));
 ui.sourceSurvey.addEventListener('click', () => showSource('survey'));
+ui.marksToggle.addEventListener('click', () => {
+  const show = ui.imagePanel.dataset.marks === 'off';
+  setMarks(show);
+  store(STORAGE_MARKS, show ? 'on' : 'off');
+});
+setMarks(readStored(STORAGE_MARKS) !== 'off');
 setView(skymap ? 'map' : 'image');
 
 start();
@@ -690,6 +699,12 @@ function scaleFor(fovDeg) {
 
 // Marks over the image: centre reticle, scale bar and the N/E arrows (hips2fits draws north up, east left;
 // a picture turned anticlockwise by `rotation` degrees turns the arrows with it).
+// The crosshair, scale bar, compass and the frame's graduations can be hidden to see the picture alone.
+function setMarks(show) {
+  ui.imagePanel.dataset.marks = show ? 'on' : 'off';
+  ui.marksToggleLabel.textContent = show ? 'Hide marks' : 'Show marks';
+}
+
 function showOverlay({ fraction, label }, rotation = 0) {
   ui.scaleBar.style.width = `${(fraction * 100).toFixed(3)}%`;
   ui.scaleLabel.textContent = label;
@@ -761,6 +776,18 @@ function line(className, text) {
 
 // ---- catalogue panel ----
 
+// SIMBAD not answering, timing out or failing on its side is an outage, and says so plainly: only the
+// table needs SIMBAD. A request SIMBAD refuses (HTTP 400, with its reason) stays a plain error.
+function catalogueError(err) {
+  const outage = err?.kind === 'network' || err?.kind === 'timeout'
+    || (err?.kind === 'http' && (err.status === 404 || err.status === 429 || err.status >= 500));
+  if (!outage) return `Catalogue error: ${err?.message ?? err}`;
+  const how = err.kind === 'http' ? `HTTP ${err.status}`
+    : err.kind === 'timeout' ? 'it timed out' : 'network error';
+  return `SIMBAD is down: the CDS catalogue service is not answering (${how}), so there is no object `
+    + 'table for now. The pictures do not depend on it. Explore again later to retry.';
+}
+
 async function showObjects({ ra, dec, radius }) {
   ui.tablePanel.setAttribute('aria-busy', 'true');
   loadedObjects = [];
@@ -778,7 +805,7 @@ async function showObjects({ ra, dec, radius }) {
   if (rows.status === 'rejected') {
     // An upstream failure is an error, never the empty state.
     setTableStatus('');
-    ui.tableError.textContent = `Catalogue error: ${rows.reason.message}`;
+    ui.tableError.textContent = catalogueError(rows.reason);
     return;
   }
 
