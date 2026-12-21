@@ -1,30 +1,61 @@
-// Webb images: where the James Webb Space Telescope outreach images lie on the sky, and the helpers that
-// find the one inside a field, frame it square and cut it to its own corners. The positions come from the
-// page's own data/sky/jwst.json (built by tools/build_jwst_data.py from the CDS coverage and index of the
-// "JWST Outreach images" HiPS); no service is called here. No DOM access except an offscreen canvas.
+// Telescope pictures: where the James Webb Space Telescope outreach images and the Vera C. Rubin
+// Observatory First Look images lie on the sky, and the helpers that find the one inside a field, frame it
+// square and cut it to its own corners. The positions come from the page's own data/sky/jwst.json and
+// data/sky/rubin.json (built by tools/build_jwst_data.py and tools/build_rubin_data.py from the CDS
+// HiPS "JWST Outreach images" and "Rubin First Look"); no service is called here. No DOM access except an
+// offscreen canvas.
 //
 // Where CDS stacked several original images on one spot, the HiPS keeps only the pixels of the one it drew
 // last, so a cutout can show parts of two or three pictures at different angles. Each place lists its
 // "pictures": images nothing different is drawn over. The page shows one of them, cut to its corners.
 
-export const WEBB_HIPS = 'CDS/P/JWST/EPO';
-export const WEBB_LABEL = 'Webb (JWST outreach)';
-export const WEBB_CREDIT = 'NASA, ESA, CSA, STScI, via ESA/Webb (CC BY 4.0). Taken from the CDS HiPS “JWST Outreach images” '
-  + '(ODbL), reprojected by hips2fits and cut to this image’s own corners, so no other image stacked there shows.';
-export const WEBB_SIZE_PX = 1200;
-const DATA_URL = 'data/sky/jwst.json';
+/**
+ * The telescopes whose pictures the page can show, in the order Explore offers them: where their list is,
+ * which HiPS hips2fits cuts them from, and how they are named and credited. `page(picture)` is the URL of
+ * the original image's own page (which carries its full credit), or null.
+ */
+export const TELESCOPES = [
+  {
+    kind: 'webb',
+    name: 'Webb',
+    fullName: 'James Webb Space Telescope',
+    label: 'Webb (JWST outreach)',
+    hips: 'CDS/P/JWST/EPO',
+    data: 'data/sky/jwst.json',
+    credit: 'NASA, ESA, CSA, STScI, via ESA/Webb (CC BY 4.0). Taken from the CDS HiPS “JWST Outreach images” (ODbL), '
+      + 'reprojected by hips2fits and cut to this image’s own corners, so no other image stacked there shows.',
+    pageName: 'ESA/Webb',
+    page: (p) => (/^(weic|potm)\d{4}[a-z]$/.test(p.image) ? `https://esawebb.org/images/${p.image}/` : null),
+    elsewhere: 'Each image’s full credit is on esawebb.org.',
+  },
+  {
+    kind: 'rubin',
+    name: 'Rubin',
+    fullName: 'NSF–DOE Vera C. Rubin Observatory',
+    label: 'Rubin (First Look)',
+    hips: 'CDS/P/Rubin/FirstLook',
+    data: 'data/sky/rubin.json',
+    credit: 'RubinObs/NOIRLab/SLAC/NSF/DOE/AURA (CC BY 4.0). Taken from the CDS HiPS “NSF–DOE Vera C. Rubin Observatory '
+      + 'First Look” (ODbL), reprojected by hips2fits and cut to this image’s own corners.',
+    pageName: 'NOIRLab',
+    page: (p) => (/^noirlab\d{4}[a-z]$/.test(p.image) ? `https://noirlab.edu/public/images/${p.image}/` : null),
+    elsewhere: 'The full credit is on noirlab.edu.',
+  },
+];
+export const PICTURE_SIZE_PX = 1200;
 const DEG = Math.PI / 180;
 // An image counts as "in the field" when this share of the smaller of the two overlaps.
 const MIN_SHARE = 0.25;
 const MIN_FOV = 0.01; // degrees, as the form allows
 
-/** Load the image list; resolves with { images, byId, snapshot } or rejects with an Error. */
-export async function loadWebb() {
-  const response = await fetch(DATA_URL);
-  if (!response.ok) throw new Error(`Webb image list could not be loaded: HTTP ${response.status}`);
+/** Load a telescope's image list; resolves with { images, byId } or rejects with an Error. */
+export async function loadPictures(telescope) {
+  const response = await fetch(telescope.data);
+  if (!response.ok) throw new Error(`${telescope.name} image list could not be loaded: HTTP ${response.status}`);
   const doc = await response.json();
-  if (!Array.isArray(doc?.images) || doc.images.length === 0) throw new Error('Webb image list is empty');
+  if (!Array.isArray(doc?.images) || doc.images.length === 0) throw new Error(`${telescope.name} image list is empty`);
   const images = doc.images.map((im) => ({
+    telescope: telescope.kind,
     id: im.id,
     name: im.name,
     named: im.basis !== 'constellation',
@@ -35,11 +66,11 @@ export async function loadWebb() {
     outline: im.outline, // rings of [ra, dec]: the pictures' corners
     pictures: im.pictures, // [{ image, corners: [[ra, dec] × 4] }], the default first
   }));
-  return { images, byId: new Map(images.map((im) => [im.id, im])), snapshot: doc.snapshot };
+  return { images, byId: new Map(images.map((im) => [im.id, im])) };
 }
 
 /**
- * The Webb images inside a field ({ ra, dec, fov } in degrees), best first: by the area they share
+ * The images inside a field ({ ra, dec, fov } in degrees), best first: by the area they share
  * with the field. Each entry is { image, overlap } with overlap in square degrees of the field's plane.
  */
 export function imagesInField(images, field) {
@@ -63,7 +94,7 @@ export function imagesInField(images, field) {
 }
 
 /**
- * The picture to show for a field: a Webb image the survey draws whole (nothing different on top of it).
+ * The picture to show for a field: an image the survey draws whole (nothing different on top of it).
  * The one that holds the field's centre, the piece's default first; when none does, the default for a field
  * that takes in the whole piece, else the picture that shares most of the field.
  */
@@ -109,11 +140,6 @@ export function pictureFrame(picture, field) {
     fov: Number(fov.toPrecision(3)),
     rotation: Math.abs(angle) >= 0.2 ? Number(angle.toFixed(2)) : 0, // under 0.2° the tilt is a pixel or two
   };
-}
-
-/** The image's page on esawebb.org, with its full credit, when the picture's name is an ESA/Webb image ID. */
-export function esaWebbPage(picture) {
-  return /^(weic|potm)\d{4}[a-z]$/.test(picture.image) ? `https://esawebb.org/images/${picture.image}/` : null;
 }
 
 /**

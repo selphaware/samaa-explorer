@@ -99,7 +99,7 @@ catalogues and carries the licence.
 
 The map also shows the 102 places with James Webb Space Telescope outreach images that CDS publishes
 as the HiPS `CDS/P/JWST/EPO` (ESA/Webb images as of April 2025): as lilac outlines, or hexagons where an
-outline would be too small, and in a **Webb images** list under the map. Choosing one frames the
+outline would be too small, and in the **Telescope images** list under the map. Choosing one frames the
 field on it. When the field being explored holds a Webb image, Explore fetches it as well as the
 survey cutout and shows it first; a switch above the picture flips to the survey. The Webb cutout
 is requested as PNG (some images carry transparency that the JPEG output flattens onto white).
@@ -127,6 +127,31 @@ coverage map has no pixels that hips2fits can draw; it is listed, with the date 
 python tools/build_jwst_data.py <d3-celestial data folder>    # needs numpy, healpy, shapely
 ```
 
+## Rubin images
+
+The NSF–DOE Vera C. Rubin Observatory's First Look images (June 2025) are shown the same way, from
+the CDS HiPS `CDS/P/Rubin/FirstLook`: two large colour images, the Virgo Cluster ("The Cosmic Treasure
+Chest", NOIRLab image noirlab2521a, about 5.4° × 2.9°) and the Trifid and Lagoon Nebulae
+(noirlab2521b, about 4.7° × 2.9°). The map draws them as teal outlines (circles where too small), the
+list has them under **Rubin (First Look)**, and the switch above the picture gains a **Rubin image**
+button. Presets that fall inside them include M8, M20, M21, M49 and M61. Where a field holds both a
+Webb and a Rubin image (M61, for one), Explore shows the Webb image first; an image picked in the list
+or on the map is always shown first.
+
+Each image's corners come from its published astrometry (centre, size and orientation, as NOIRLab lists
+them) in `tools/rubin/images.csv`; `tools/build_rubin_data.py` computes the corners and checks them
+against the HiPS's CDS coverage map (`tools/rubin/moc_o7.json`) before it writes
+`app/data/sky/rubin.json`:
+
+```
+python tools/build_rubin_data.py    # needs numpy, healpy, shapely (as the Webb tool)
+```
+
+**Roman.** The Nancy Grace Roman Space Telescope's first images (December 2026) are not yet published
+as a HiPS at CDS, so hips2fits cannot cut them. The only Roman sets in the CDS registry are IRSA's
+*simulated* skies (OpenUniverse 2024, Roman data challenges), which this page will not show as real
+images. Roman can be added the same way once CDS publishes a real Roman HiPS.
+
 ## Acknowledgements
 
 - This research made use of hips2fits, a service provided by CDS.
@@ -134,6 +159,8 @@ python tools/build_jwst_data.py <d3-celestial data folder>    # needs numpy, hea
   (Wenger et al. 2000, A&AS 143, 9).
 - Webb images: NASA, ESA, CSA, STScI, via ESA/Webb (CC BY 4.0), from the CDS HiPS
   "JWST Outreach images" (ODbL).
+- Rubin images: RubinObs/NOIRLab/SLAC/NSF/DOE/AURA (CC BY 4.0), from the CDS HiPS
+  "NSF–DOE Vera C. Rubin Observatory First Look" (ODbL).
 - Star chart: Hipparcos stars (XHIP, Anderson & Francis 2012), the IAU constellation figures and
   José R. Vieira's Milky Way Outline Catalog, as prepared by Olaf Frohn for d3-celestial.
 
