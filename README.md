@@ -147,6 +147,26 @@ against the HiPS's CDS coverage map (`tools/rubin/moc_o7.json`) before it writes
 python tools/build_rubin_data.py    # needs numpy, healpy, shapely (as the Webb tool)
 ```
 
+### Rubin images with tiles of their own
+
+Rubin has released more images since, which CDS has not (yet) made into a HiPS, so hips2fits cannot cut
+them: *Ocean of Stars* in Lupus (noirlab2616a, June 2026), the COSMOS field (noirlab2618a, July 2026) and the
+head of the Seagull Nebula (noirlab2625a, October 2026). For these the site keeps its own copy: NOIRLab's
+file (CC BY 4.0) cut into 512 px JPEG tiles at every zoom level, stored under `tiles/rubin/` in the site
+bucket, about 100–250 MB per image. The page loads only the tiles that cover the field and reprojects them
+in the browser (`app/js/tiles.js`), so the picture lines up with the map and the survey exactly as a
+hips2fits cutout would; the caption says it is this site's copy and gives the image's own credit.
+
+Each image's place on the sky comes from the astrometry NOIRLab publishes with it (the values in its
+WorldWide Telescope link, in `tools/rubin/tiled.csv`; the arithmetic is `tools/rubin_wcs.py`, mirrored in
+`tiles.js`). The tiles are made by `.github/workflows/rubin-tiles.yml`, run by hand on main: it downloads
+each image, cuts it (`tools/rubin_tiles.py`), checks its placement against Gaia DR3 stars at nine spots
+across the image, and uploads the tiles only if every spot is within 2″. A failed check uploads nothing and
+says how to correct the CSV. `deploy/publish.py` never deletes anything under `tiles/`.
+
+To add another image: add a row to `tools/rubin/tiled.csv`, run `python tools/build_rubin_data.py`, merge,
+run the workflow, then publish.
+
 **Roman.** The Nancy Grace Roman Space Telescope's first images (December 2026) are not yet published
 as a HiPS at CDS, so hips2fits cannot cut them. The only Roman sets in the CDS registry are IRSA's
 *simulated* skies (OpenUniverse 2024, Roman data challenges), which this page will not show as real

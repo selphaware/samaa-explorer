@@ -67,6 +67,15 @@ Each image is one picture (nothing is stacked over it). The pictures are not sto
 cuts them from the CDS HiPS at view time. Images: RubinObs/NOIRLab/SLAC/NSF/DOE/AURA, CC BY 4.0
 (https://noirlab.edu/public/copyright/); HiPS: CNRS/Unistra, ODbL 1.0.
 
+Three later Rubin images have no HiPS at CDS: noirlab2616a (Ocean of Stars), noirlab2618a (COSMOS field) and
+noirlab2625a (Seagull Nebula head). Their entries in rubin.json carry a "tiles" object: the page draws them
+from this site's own tiles of NOIRLab's files (tiles/rubin/<image>-<copy>/<level>/<col>_<row>.jpg, made by
+tools/rubin_tiles.py) using the astrometry NOIRLab publishes with each image (tools/rubin/tiled.csv, read
+21 December 2026), checked against Gaia DR3 stars before the tiles are uploaded. Images:
+NSF–DOE Vera C. Rubin Observatory/NOIRLab/SLAC/AURA, CC BY 4.0 (https://noirlab.edu/public/copyright/); the
+Seagull image's processing: T.A. Rector (University of Alaska Anchorage/NSF NOIRLab), D. de Martin and
+M. Zamani (NSF NOIRLab).
+
 The Nancy Grace Roman Space Telescope has no HiPS at CDS yet (the registry lists only IRSA's simulated
 Roman skies), so it is not on the map.
 

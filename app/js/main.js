@@ -9,6 +9,7 @@ import { createSkyMap } from './skymap.js';
 import {
   loadPictures, imagesInField, choosePicture, pictureFrame, maskPicture, TELESCOPES, PICTURE_SIZE_PX,
 } from './webb.js';
+import { drawFromTiles } from './tiles.js';
 
 const IMAGE_SIZE_PX = 800; // survey cutouts: at least this, more when the picture is shown larger
 const IMAGE_SIZE_MAX_PX = 1600;
@@ -713,7 +714,11 @@ async function loadPictureImage(state, kind) {
   const source = state.sources[kind];
   const t = source.telescope;
   try {
-    const result = await maskPicture(await fetchPicture(t, source.view), source.picture, source.view);
+    // Images CDS has no HiPS of are drawn from this site's own tiles; the rest are cut by hips2fits.
+    const blob = source.image.tiles
+      ? await drawFromTiles(source.image.tiles, source.view, PICTURE_SIZE_PX)
+      : await fetchPicture(t, source.view);
+    const result = blob ? await maskPicture(blob, source.picture, source.view) : { share: 0 };
     if (result.share < MIN_PICTURE_SHARE) {
       source.status = 'empty';
     } else {
@@ -728,7 +733,9 @@ async function loadPictureImage(state, kind) {
   if (source.status === 'empty') {
     delete state.sources[kind];
     const what = source.image.named ? source.image.name : `a ${t.name} image`;
-    state.note = `No ${t.name} picture here: the CDS coverage map lists ${what} in this field, but hips2fits returned no picture for it.`;
+    state.note = source.image.tiles
+      ? `No ${t.name} picture here: ${what} only touches the edge of this field.`
+      : `No ${t.name} picture here: the CDS coverage map lists ${what} in this field, but hips2fits returned no picture for it.`;
     if (state.active === kind) showSource('survey');
     else renderSourceSwitch(state);
     return;
@@ -899,10 +906,13 @@ function orientation(rotation, scale) {
 
 function renderPictureCaption({ telescope, image, picture, view }, scale) {
   const { ra, dec, fov, target, rotation = 0 } = view;
-  const sourceLine = line('caption-survey', `${telescope.label} `);
-  const hipsId = document.createElement('code');
-  hipsId.textContent = telescope.hips;
-  sourceLine.append(hipsId);
+  // Where the pixels come from: the CDS HiPS (cut by hips2fits), or this site's own tiles of NOIRLab's image.
+  const sourceLine = line('caption-survey', image.tiles
+    ? `${telescope.name} · this site's copy of NOIRLab's ${image.tiles.source}, reprojected in your browser `
+    : `${telescope.hipsLabel ?? telescope.label} `);
+  const sourceId = document.createElement('code');
+  sourceId.textContent = image.tiles ? image.tiles.path : telescope.hips;
+  sourceLine.append(sourceId);
   // The preset whose field the image lies in, when the field is a preset's (a Custom field is the image's own).
   const fieldLine = target ? line('caption-field', `In the field of ${target.label} · `) : null;
   if (target) {
@@ -918,16 +928,23 @@ function renderPictureCaption({ telescope, image, picture, view }, scale) {
     line('caption-coords',
       `Centre RA ${deg(ra, 6)}°, Dec ${signedDeg(dec, 6)}° (ICRS) · FoV ${fov}° · ${PICTURE_SIZE_PX} × ${PICTURE_SIZE_PX} px, TAN`),
     line('caption-orient', orientation(rotation, scale)),
-    pictureCreditLine(telescope, picture),
+    pictureCreditLine(telescope, picture, image),
   ].filter(Boolean));
 }
 
 // "Image weic2219a: NASA, …" with the ID linked to the original's page (ESA/Webb, NOIRLab), which carries
 // the full credit.
-function pictureCreditLine(telescope, picture) {
+function pictureCreditLine(telescope, picture, image) {
   const credit = line('caption-credit', '');
   const page = telescope.page(picture);
-  if (page) {
+  if (image?.credit && page) {
+    // An image from this site's tiles: its own credit, and no hips2fits (it did not cut this picture).
+    const link = document.createElement('a');
+    link.href = page;
+    link.rel = 'noopener';
+    link.textContent = picture.image;
+    credit.append('Image ', link, `: ${image.credit} (CC BY 4.0). The full credit is on its ${telescope.pageName} page.`);
+  } else if (page) {
     const link = document.createElement('a');
     link.href = page;
     link.rel = 'noopener';
