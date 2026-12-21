@@ -6,7 +6,8 @@ the account that owns the site. Three steps:
 
   1. upload every file under app/ to the site bucket, each with a pinned Content-Type and
      Cache-Control (see RULES);
-  2. delete objects in the bucket that no longer exist under app/;
+  2. delete objects in the bucket that no longer exist under app/, except under tiles/, which holds the
+     image tiles uploaded by .github/workflows/rubin-tiles.yml (tools/rubin_tiles.py), not by this script;
   3. invalidate the CloudFront cache so the new files are served straight away.
 
 Content types are pinned here rather than left to the AWS CLI for the same reason serve.py pins
@@ -24,6 +25,7 @@ from pathlib import Path
 APP = Path(__file__).resolve().parent.parent / "app"
 STACK = "samaa-selpha"
 REGION = "eu-west-2"
+KEPT_PREFIXES = ("tiles/",)  # written by tools/rubin_tiles.py; never deleted here
 
 # extension -> (Content-Type, Cache-Control)
 # The page and its modules are not fingerprinted, so they are kept fresh: the HTML is revalidated
@@ -80,6 +82,9 @@ def main(argv: list[str]) -> int:
 
     listed = json.loads(aws("s3api", "list-objects-v2", "--bucket", bucket, "--query", "Contents[].Key",
                             "--output", "json", capture=True) or "null") or []
+    if any(key.startswith(KEPT_PREFIXES) for _, key, _, _ in files):
+        sys.exit(f"app/ must not hold files under {KEPT_PREFIXES}: that part of the bucket belongs to the tiling workflow")
+    listed = [key for key in listed if not key.startswith(KEPT_PREFIXES)]
     for stale in sorted(set(listed) - {key for _, key, _, _ in files}):
         aws("s3", "rm", f"s3://{bucket}/{stale}", "--only-show-errors")
         print(f"removed  {stale}")

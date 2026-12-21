@@ -1,0 +1,74 @@
+name: Cut Rubin images into tiles
+
+# By hand only (Actions > Cut Rubin images into tiles > Run workflow, on main). For the Rubin release images
+# that CDS has no HiPS of, this keeps the site's own copy: it downloads each image listed in
+# tools/rubin/tiled.csv from NOIRLab (CC BY 4.0), cuts it into the 512 px JPEG tiles the page draws, checks
+# where the image falls on the sky against Gaia stars (asked from VizieR), and uploads the tiles to tiles/rubin/
+# in the site bucket. If any image's placement check fails, the run fails and uploads nothing; its log, and
+# the report kept with the run, say by how much the image is off and how to correct tools/rubin/tiled.csv. deploy/publish.py leaves tiles/
+# alone, so publishing the page never deletes them.
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Image ids from tools/rubin/tiled.csv, separated by spaces (empty = all of them)
+        type: string
+        default: ""
+      upload:
+        description: Upload the tiles of every image whose placement check passed (untick for a check-only run)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write # lets the job trade a short-lived GitHub token for AWS credentials; no stored keys
+
+concurrency:
+  group: rubin-tiles
+  cancel-in-progress: false
+
+jobs:
+  tiles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      HAVE_ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN != '' }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install the imaging tools
+        run: python -m pip install "pyvips[binary]==3.2.0" pyvips-binary==8.18.8 numpy==2.5.5 scipy==1.18.1
+
+      - name: Cut the tiles and check where each image falls
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          set -f  # the ids are words, never patterns
+          python tools/rubin_tiles.py cut "$RUNNER_TEMP/tiles" $ONLY
+
+      - name: Keep the placement report
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: rubin-tiles-report
+          path: ${{ runner.temp }}/tiles/report.json
+          if-no-files-found: ignore
+
+      # The role's ARN is a repository secret, masked in the log, so the AWS account id stays out of it
+      # (see publish.yml). The upload step also masks the bucket name, which contains that id.
+      - name: Sign in to AWS as the deploy-only role
+        if: inputs.upload && env.HAVE_ROLE == 'true'
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-west-2
+          mask-aws-account-id: true
+
+      - name: Upload the tiles
+        if: inputs.upload && env.HAVE_ROLE == 'true'
+        run: python tools/rubin_tiles.py upload "$RUNNER_TEMP/tiles"

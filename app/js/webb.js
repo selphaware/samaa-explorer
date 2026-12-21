@@ -32,7 +32,8 @@ export const TELESCOPES = [
     kind: 'rubin',
     name: 'Rubin',
     fullName: 'NSF–DOE Vera C. Rubin Observatory',
-    label: 'Rubin (First Look)',
+    label: 'Rubin',
+    hipsLabel: 'Rubin (First Look)', // the caption's name for the CDS HiPS; images with tiles of their own say so instead
     hips: 'CDS/P/Rubin/FirstLook',
     data: 'data/sky/rubin.json',
     credit: 'RubinObs/NOIRLab/SLAC/NSF/DOE/AURA (CC BY 4.0). Taken from the CDS HiPS “NSF–DOE Vera C. Rubin Observatory '
@@ -65,6 +66,8 @@ export async function loadPictures(telescope) {
     radius: Math.hypot(im.w, im.h) / 2, // degrees from the centre to the box's corner
     outline: im.outline, // rings of [ra, dec]: the pictures' corners
     pictures: im.pictures, // [{ image, corners: [[ra, dec] × 4] }], the default first
+    tiles: im.tiles ?? null, // this site's own tiles (images CDS has no HiPS of): see tiles.js
+    credit: im.credit ?? null, // the image's own credit line, where it differs from the telescope's
   }));
   return { images, byId: new Map(images.map((im) => [im.id, im])) };
 }
@@ -233,7 +236,7 @@ export async function maskPicture(blob, picture, frame) {
 }
 
 // Sky → pixel in a hips2fits cutout of `frame` ({ ra, dec, fov, rotation }) `size` pixels square.
-function toPixel(ra, dec, frame, size) {
+export function toPixel(ra, dec, frame, size) {
   const [xi, eta] = toPlane(ra, dec, frame.ra, frame.dec) ?? [Infinity, Infinity];
   const perPx = (2 * Math.tan((frame.fov / 2) * DEG)) / size; // tangent-plane units per pixel
   const x = -(xi * DEG) / perPx; // east is left

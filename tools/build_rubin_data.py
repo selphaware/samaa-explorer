@@ -1,4 +1,4 @@
-"""Builds app/data/sky/rubin.json: where the Vera C. Rubin Observatory First Look images lie on the sky.
+"""Builds app/data/sky/rubin.json: where the Vera C. Rubin Observatory images lie on the sky.
 
 CDS publishes two of the images released at Rubin's First Look on 23 June 2025 as the HiPS
 CDS/P/Rubin/FirstLook (NOIRLab's noirlab2521a, "The Cosmic Treasure Chest" in the Virgo Cluster, and
@@ -7,9 +7,14 @@ come from the coordinates NOIRLab publishes with it (centre, field of view and o
 tools/rubin/images.csv) and are checked against the CDS coverage map (tools/rubin/moc_o7.json): every
 covered cell must touch the image and every cell well inside it must be covered.
 
+Later Rubin release images that CDS has no HiPS of (tools/rubin/tiled.csv) are drawn by the page from this
+site's own tiles (cut by tools/rubin_tiles.py). Their corners come from the astrometry NOIRLab publishes with
+each image (tools/rubin_wcs.py); the tiling workflow checks it against Gaia stars before uploading. Their entries
+carry a "tiles" object (where the tiles are, their layout and the image's astrometry) and their own credit.
+
 The output has the same shape as jwst.json, so the page treats each image as a place with one picture.
 
-Usage:  python tools/build_rubin_data.py
+Usage:  python tools/build_rubin_data.py [--out PATH]
 """
 from __future__ import annotations
 
@@ -26,6 +31,8 @@ from shapely.geometry import Point, Polygon
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_jwst_data import ROOT, set_frame, to_plane, xyz  # noqa: E402  (same frame rules as the Webb images)
+import rubin_wcs  # noqa: E402
+from rubin_tiles import OVERLAP, TILE_SIZE, max_level, rows as tiled_rows, wcs_of  # noqa: E402
 
 IMAGES_FILE = ROOT / 'tools' / 'rubin' / 'images.csv'
 MOC_FILE = ROOT / 'tools' / 'rubin' / 'moc_o7.json'
@@ -101,17 +108,35 @@ def main() -> None:
         im = {'id': row['id'], 'name': row['name'], 'basis': 'noirlab', 'ra': ra, 'dec': dec}
         set_frame(im, [rect], [row['image']])
         images.append(im)
+    for row in tiled_rows():
+        w = wcs_of(row)
+        width, height = int(row['copy_width']), int(row['copy_height'])
+        across, down = (float(v) for v in row['fov_arcmin'].split(' x '))
+        if abs(width * w.scale * 60 / across - 1) > 0.005 or abs(height * w.scale * 60 / down - 1) > 0.005:
+            raise SystemExit(f'{row["image"]}: the astrometry gives {width * w.scale * 60:.2f} x {height * w.scale * 60:.2f} '
+                             f'arcmin, NOIRLab publishes {across} x {down}')
+        im = {'id': row['id'], 'name': row['name'], 'basis': 'noirlab-tiles', 'ra': w.ra, 'dec': w.dec}
+        set_frame(im, [rubin_wcs.corners(w, width, height)], [row['image']])
+        im['credit'] = row['credit']
+        im['tiles'] = {'path': f'tiles/rubin/{row["tiles"]}', 'width': width, 'height': height,
+                       'tileSize': TILE_SIZE, 'overlap': OVERLAP, 'maxLevel': max_level(width, height),
+                       'source': row['source'], 'wcs': w.as_json()}
+        images.append(im)
     doc = {
         'generated_by': 'tools/build_rubin_data.py',
         'generated_at': dt.date.today().isoformat(),
         'hips': HIPS,
         'source': 'corners from the NOIRLab image pages (position, field of view, orientation), checked against the '
                   f'CDS coverage map fetched {json.loads(MOC_FILE.read_text())["fetched"]}',
-        'images': [{k: im[k] for k in ('id', 'name', 'basis', 'ra', 'dec', 'fov', 'w', 'h', 'area', 'outline', 'pictures')}
+        'tiled_source': 'tools/rubin/tiled.csv: astrometry from the NOIRLab image pages (WorldWide Telescope values), '
+                        'checked against Gaia DR3 by tools/rubin_tiles.py before the tiles are uploaded',
+        'images': [{k: im[k] for k in ('id', 'name', 'basis', 'ra', 'dec', 'fov', 'w', 'h', 'area', 'outline', 'pictures',
+                                       'credit', 'tiles') if k in im}
                    for im in images],
     }
-    OUT_FILE.write_text(json.dumps(doc, separators=(',', ':')) + '\n')
-    print(f'{OUT_FILE.relative_to(ROOT)}: {len(images)} images, {sum(im["area"] for im in images):.1f} deg2')
+    out = Path(sys.argv[sys.argv.index('--out') + 1]) if '--out' in sys.argv else OUT_FILE  # tests write elsewhere
+    out.write_text(json.dumps(doc, separators=(',', ':')) + '\n')
+    print(f'{out}: {len(images)} images, {sum(im["area"] for im in images):.1f} deg2')
     for im in images:
         print(f'  {im["name"]}: frame {im["ra"]} {im["dec"]} fov {im["fov"]}')
 
