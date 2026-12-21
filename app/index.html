@@ -69,9 +69,19 @@
     </form>
 
     <main class="workspace">
+      <!-- Very wide screens: the sky map moves here, beside the picture (see placeMap in main.js). -->
+      <section id="map-panel" class="panel map-panel" aria-labelledby="map-heading" hidden>
+        <div class="panel-head">
+          <h2 id="map-heading" class="panel-title">Sky map</h2>
+        </div>
+        <figure id="map-figure" class="image-figure">
+          <div id="map-frame" class="image-frame map-frame"></div>
+        </figure>
+      </section>
       <section id="image-panel" class="panel image-panel" aria-labelledby="image-heading" data-view="map">
         <div class="panel-head">
           <h2 id="image-heading" class="visually-hidden">Sky map and image</h2>
+          <span class="panel-title side-title" aria-hidden="true">Image</span>
           <div class="view-switch" role="group" aria-label="Show in this panel">
             <button type="button" id="view-map" aria-pressed="true">Sky map</button>
             <button type="button" id="view-image" aria-pressed="false">Image</button>

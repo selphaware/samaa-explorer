@@ -3,6 +3,8 @@
 // the page's own data/sky/jwst.json (built by tools/build_jwst_data.py from the CDS coverage of the
 // "JWST Outreach images" HiPS); no service is called here. No DOM access except an offscreen canvas.
 
+import { pictureAngle } from './straighten.js';
+
 export const WEBB_HIPS = 'CDS/P/JWST/EPO';
 export const WEBB_LABEL = 'Webb (JWST outreach)';
 export const WEBB_CREDIT = 'Image: NASA, ESA, CSA, STScI, via ESA/Webb (CC BY 4.0); each image’s full credit is on esawebb.org. '
@@ -161,18 +163,19 @@ export async function clearSurround(blob) {
   for (let x = 0; x < w; x += 1) {
     if (cols[x] >= minCol) outline.push([x + 0.5, colMin[x]], [x + 0.5, colMax[x] + 1]);
   }
-  return { blob: png, share: kept / n, shape: kept < n ? squareRect(outline) : null };
+  // How far the picture is turned: from its straight edges and seams (the picture on top of any stack).
+  const turn = kept < n ? pictureAngle(px, w, h) : null;
+  return { blob: png, share: kept / n, shape: kept < n ? squareRect(outline, turn) : null };
 }
 
 /**
  * The rectangle around a set of pixel points that is square with the picture's own edges, as
  * { angle, cx, cy, w, h }: its centre, its sides, and how far it is turned, in degrees in (−45, 45],
- * positive when its edges run clockwise from the picture's (y grows downwards). The angle is the one
- * the longest stretch of the convex hull's edges agrees on (modulo 90°): where CDS has stacked several
- * copies of a target at different angles, that follows the largest one. With no clear straight edges
- * the angle is 0.
+ * positive when its edges run clockwise from the picture's (y grows downwards). The angle is `turn`,
+ * measured from the picture's straight edges and seams (straighten.js). When that found none, it is
+ * the one the longest stretch of the convex hull's edges agrees on (modulo 90°), or 0.
  */
-function squareRect(points) {
+function squareRect(points, turn = null) {
   const hull = convexHull(points);
   if (hull.length < 3) return null;
   const edges = hull.map(([x1, y1], i) => {
@@ -190,7 +193,9 @@ function squareRect(points) {
     if (!best || score > best.score) best = { score, agreeing, around: e.a };
   }
   let angle = 0;
-  if (best.score >= 0.3 * perimeter) {
+  if (typeof turn === 'number' && Number.isFinite(turn)) {
+    angle = turn;
+  } else if (best.score >= 0.3 * perimeter) {
     // Length-weighted mean of the agreeing directions, taken relative to the first (they may straddle ±45°).
     const d = best.agreeing.reduce((t, f) => t + f.len * (((f.a - best.around + 45) % 90 + 90) % 90 - 45), 0) / best.score;
     angle = best.around + d;
