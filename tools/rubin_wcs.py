@@ -11,6 +11,12 @@ from north, as on the sky.
 Here pixels count from the top-left corner of the copy that is tiled (x right, y down; pixel i spans
 [i, i + 1)). Standard library only, so the CI tiling script and the data tool share it; the page has
 the same arithmetic in app/js/tiles.js.
+
+Some images are not one clean gnomonic projection (noirlab2616a bends by a few arcseconds across its
+width). For those, a distortion correction measured against Gaia stars (tools/rubin/distortion.json, fitted
+by tools/rubin_fit_distortion.py) moves each pixel before the projection: the pixel (x, y) shows the sky at
+the projection of (x + dx, y + dy), where dx and dy are polynomials of u = (x - cx) / sx and v = (y - cy) / sy
+with coefficients for the terms in TERMS order (fewer coefficients means a lower degree).
 """
 from __future__ import annotations
 
@@ -18,6 +24,7 @@ import math
 from dataclasses import asdict, dataclass
 
 SCREEN_WIDTH = 1280  # NOIRLab's screen copy, whose pixels the WorldWide Telescope values are in
+TERMS = ((0, 0), (1, 0), (0, 1), (2, 0), (1, 1), (0, 2), (3, 0), (2, 1), (1, 2), (0, 3))  # u^i v^j
 
 
 @dataclass(frozen=True)
@@ -28,17 +35,30 @@ class ImageWcs:
     y: float           # reference pixel in this copy, from the top edge
     scale: float       # degrees per pixel of this copy
     north_left: float  # degrees north is turned anticlockwise from straight up
+    poly: dict | None = None  # distortion correction {cx, cy, sx, sy, dx: [...], dy: [...]}, pixels; None for none
 
     def as_json(self) -> dict:
-        return asdict(self)  # full precision: a rounded scale moves the far corner by milliarcseconds
+        out = asdict(self)  # full precision: a rounded scale moves the far corner by milliarcseconds
+        if out['poly'] is None:
+            del out['poly']
+        return out
 
 
 def from_wwt(ra: float, dec: float, x: float, y_from_bottom: float, arcsec_per_screen_px: float, rotation: float,
-             copy_width: int, copy_height: int) -> ImageWcs:
+             copy_width: int, copy_height: int, poly: dict | None = None) -> ImageWcs:
     """The WCS of a copy copy_width x copy_height px, from WorldWide Telescope values for the 1280 px copy."""
     k = copy_width / SCREEN_WIDTH
     return ImageWcs(ra=ra, dec=dec, x=x * k, y=copy_height - y_from_bottom * k,
-                    scale=arcsec_per_screen_px / 3600 / k, north_left=180.0 - rotation)
+                    scale=arcsec_per_screen_px / 3600 / k, north_left=180.0 - rotation, poly=poly)
+
+
+def delta(poly: dict | None, x: float, y: float) -> tuple[float, float]:
+    """The distortion correction (dx, dy) in pixels at pixel (x, y); (0, 0) without one."""
+    if not poly:
+        return 0.0, 0.0
+    u, v = (x - poly['cx']) / poly['sx'], (y - poly['cy']) / poly['sy']
+    powers = [u ** i * v ** j for i, j in TERMS]
+    return (sum(c * t for c, t in zip(poly['dx'], powers)), sum(c * t for c, t in zip(poly['dy'], powers)))
 
 
 def _turn(w: ImageWcs) -> tuple[float, float]:
@@ -47,6 +67,8 @@ def _turn(w: ImageWcs) -> tuple[float, float]:
 
 
 def pixel_to_sky(w: ImageWcs, x: float, y: float) -> tuple[float, float]:
+    dx, dy = delta(w.poly, x, y)
+    x, y = x + dx, y + dy
     c, s = _turn(w)
     u, v = (x - w.x) * w.scale, (w.y - y) * w.scale         # degrees, right and up in the picture
     xi, eta = -c * u - s * v, -s * u + c * v                 # degrees, east and north on the tangent plane
@@ -71,7 +93,14 @@ def sky_to_pixel(w: ImageWcs, ra: float, dec: float) -> tuple[float, float]:
     eta = math.degrees((math.cos(d0) * math.sin(d) - math.sin(d0) * math.cos(d) * math.cos(a - a0)) / cosc)
     c, s = _turn(w)
     u, v = -c * xi - s * eta, -s * xi + c * eta              # the turn is its own inverse
-    return w.x + u / w.scale, w.y - v / w.scale
+    qx, qy = w.x + u / w.scale, w.y - v / w.scale
+    if not w.poly:
+        return qx, qy
+    x, y = qx, qy  # solve (x, y) + delta(x, y) = (qx, qy); the correction changes slowly, so this converges fast
+    for _ in range(12):
+        dx, dy = delta(w.poly, x, y)
+        x, y = qx - dx, qy - dy
+    return x, y
 
 
 def corners(w: ImageWcs, width: int, height: int) -> list[tuple[float, float]]:
