@@ -445,6 +445,7 @@ input[aria-invalid="true"] {
 
 #sky-image {
   display: block;
+  cursor: zoom-in;
   width: 100%;
   height: 100%;
   object-fit: contain;
@@ -661,12 +662,17 @@ input[aria-invalid="true"] {
   stroke-width: 1.4;
 }
 
-.marks-toggle {
+.image-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.tool-button {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   height: 32px;
-  margin-left: auto;
   padding: 0 12px;
   border: 1px solid var(--rule-strong);
   border-radius: 3px;
@@ -676,11 +682,16 @@ input[aria-invalid="true"] {
   cursor: pointer;
 }
 
-.marks-toggle:hover {
+.tool-button:hover:not(:disabled) {
   color: var(--vellum);
 }
 
-.marks-toggle svg {
+.tool-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.tool-button svg {
   fill: none;
   stroke: var(--gold);
   stroke-width: 1.4;
@@ -1176,6 +1187,90 @@ input[aria-invalid="true"] {
   }
 }
 
+/* ---- full view: the picture alone on near-black, as large as the window (or screen) allows ---- */
+
+.full-view {
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: #01030b;
+  color: var(--vellum);
+}
+
+.full-view[open] {
+  display: block;
+}
+
+.full-stage {
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  width: 100%;
+  height: 100%;
+  background: #01030b;
+}
+
+.full-view::backdrop {
+  background: #01030b;
+}
+
+.full-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  cursor: zoom-out;
+}
+
+/* Name and credit stay with the picture, small and quiet. */
+.full-caption {
+  margin: 0;
+  padding: 8px 20px 12px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.full-title {
+  color: var(--vellum);
+  font-family: var(--display);
+  font-size: 15px;
+}
+
+.full-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 3px;
+  background: rgba(6, 10, 30, 0.72);
+  color: var(--vellum);
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.full-close:hover {
+  border-color: var(--gold-dim);
+}
+
+.full-close svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
 /* ---- wide screens: the page spreads out and the picture grows to the window's height ---- */
 
 .side-title,
@@ -1291,13 +1386,13 @@ input[aria-invalid="true"] {
     height: 40px;
   }
 
-  /* Narrow screens: the picture switch and the marks toggle share one line. */
+  /* Narrow screens: tighter buttons, so the picture switch and the tools wrap as little as they can. */
   .image-tools {
     column-gap: 8px;
   }
 
   .source-switch button,
-  .marks-toggle {
+  .tool-button {
     gap: 6px;
     padding: 0 9px;
   }

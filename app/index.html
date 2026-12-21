@@ -97,11 +97,17 @@
               </button>
               <button type="button" id="source-survey" aria-pressed="false">Survey</button>
             </div>
-            <button type="button" id="marks-toggle" class="marks-toggle" aria-controls="sky-overlay"
-                    title="The crosshair, scale bar, north and east arrows and the frame's ticks">
-              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M8 1.5v4M8 10.5v4M1.5 8h4M10.5 8h4"/></svg>
-              <span id="marks-toggle-label">Hide marks</span>
-            </button>
+            <div class="image-actions">
+              <button type="button" id="full-view-open" class="tool-button" aria-haspopup="dialog" aria-controls="full-view" disabled>
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg>
+                Full view
+              </button>
+              <button type="button" id="marks-toggle" class="tool-button marks-toggle" aria-controls="sky-overlay"
+                      title="The crosshair, scale bar, north and east arrows and the frame's ticks">
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M8 1.5v4M8 10.5v4M1.5 8h4M10.5 8h4"/></svg>
+                <span id="marks-toggle-label">Hide marks</span>
+              </button>
+            </div>
           </div>
           <div class="image-frame">
             <img id="sky-image" alt="" hidden>
@@ -209,6 +215,17 @@
     </footer>
   </div>
 
+  <!-- The picture shown, alone and as large as the screen allows. Its credit stays with it. -->
+  <dialog id="full-view" class="full-view" aria-labelledby="full-title">
+    <div id="full-stage" class="full-stage">
+      <img id="full-image" class="full-image" alt="">
+      <p class="full-caption"><span id="full-title" class="full-title"></span> <span id="full-credit" class="full-credit"></span></p>
+      <button type="button" id="full-view-close" class="full-close">
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M3 3l10 10M13 3L3 13"/></svg>
+        Close
+      </button>
+    </div>
+  </dialog>
   <script type="module" src="js/main.js"></script>
 </body>
 </html>
