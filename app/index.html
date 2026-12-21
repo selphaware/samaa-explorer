@@ -69,7 +69,7 @@
     </form>
 
     <main class="workspace">
-      <!-- Wide screens: the sky map moves here, beside the picture (see placeMap in main.js). -->
+      <!-- From 1700 px wide: the sky map moves here, beside the picture (see placeLayout in main.js). -->
       <section id="map-panel" class="panel map-panel" aria-labelledby="map-heading" hidden>
         <div class="panel-head">
           <h2 id="map-heading" class="panel-title">Sky map</h2>
@@ -110,7 +110,7 @@
             </div>
           </div>
           <div class="image-frame">
-            <img id="sky-image" alt="" hidden>
+            <img id="sky-image" alt="" aria-describedby="image-caption" hidden>
             <p id="image-status" class="frame-status">Pick a preset or enter coordinates, then press Explore.</p>
             <div id="sky-overlay" class="sky-overlay" aria-hidden="true" hidden>
               <span class="reticle"></span>
@@ -167,9 +167,13 @@
             </ul>
             <p id="skymap-live" class="visually-hidden" aria-live="polite"></p>
           </div>
-          <figcaption id="image-caption" class="caption"></figcaption>
+          <div id="image-caption" class="caption"></div>
         </figure>
       </section>
+
+      <!-- From 1100 px wide: the map's controls and the picture's caption move here, beside the pictures,
+           so Explore this field is in reach without scrolling (see placeLayout in main.js). -->
+      <aside id="side-panel" class="side-panel" aria-label="Field controls and picture details" hidden></aside>
 
       <section id="table-panel" class="panel table-panel" aria-labelledby="table-heading">
         <div class="panel-head">

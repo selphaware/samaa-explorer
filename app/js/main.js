@@ -12,8 +12,11 @@ import {
 
 const IMAGE_SIZE_PX = 800; // survey cutouts: at least this, more when the picture is shown larger
 const IMAGE_SIZE_MAX_PX = 1600;
-// Wide screens show the sky map and the picture side by side, the table below (CSS: the same query).
-const SIDE_BY_SIDE = window.matchMedia('(min-width: 1400px) and (min-height: 600px)');
+// Layout (CSS uses the same queries). From 1100 px the map's controls and the picture's caption sit in a
+// panel to the right of the pictures; from 1700 px the sky map also gets its own column beside the
+// picture. The SIMBAD table is below them at every width.
+const SIDE_PANEL = window.matchMedia('(min-width: 1100px) and (min-height: 600px)');
+const SIDE_BY_SIDE = window.matchMedia('(min-width: 1700px) and (min-height: 600px)');
 const TABLE_LIMIT = 200;
 const CENSUS_INLINE = 8; // census groups shown before the "+ k more types" tail
 const SIMBAD_OBJECT_PAGE = 'https://simbad.cds.unistra.fr/simbad/sim-id?Ident=';
@@ -61,6 +64,7 @@ const ui = {
   fullCredit: $('#full-credit'),
   fullClose: $('#full-view-close'),
   mapPanel: $('#map-panel'),
+  sidePanel: $('#side-panel'),
   mapFigure: $('#map-figure'),
   mapFrame: $('#map-frame'),
   imageFigure: $('#image-panel .image-figure'),
@@ -176,8 +180,9 @@ function returnFocus() {
   if (!at || at === document.body || ui.fullView.contains(at)) ui.fullOpen.focus({ preventScroll: true });
 }
 setView(skymap ? 'map' : 'image');
-placeMap();
-SIDE_BY_SIDE.addEventListener('change', placeMap);
+placeLayout();
+SIDE_PANEL.addEventListener('change', placeLayout);
+SIDE_BY_SIDE.addEventListener('change', placeLayout);
 
 start();
 
@@ -511,34 +516,49 @@ function setView(mode) {
   const sideBySide = ui.mapPanel.dataset.placed === 'true';
   const view = sideBySide ? 'image' : mode;
   ui.imagePanel.dataset.view = view;
+  document.body.dataset.view = view; // the side panel shows the map's controls or the caption to match
   ui.viewMap.setAttribute('aria-pressed', String(view === 'map'));
   ui.viewImage.setAttribute('aria-pressed', String(view === 'image'));
   skymap?.setActive(sideBySide || view === 'map');
 }
 
-// On wide screens the sky map gets its own column beside the picture, so choosing a field and
-// seeing it need no switching; elsewhere it shares the picture's frame, behind the Sky map / Image tabs.
-// The map's elements move between the two places; nothing is rebuilt.
-function placeMap() {
+// Where the map, its controls and the picture's caption live. On wide screens the sky map gets its own
+// column beside the picture, so choosing a field and seeing it need no switching; elsewhere it shares
+// the picture's frame, behind the Sky map / Image tabs. From 1100 px the map's controls and the caption
+// sit in a panel to the right, level with the pictures, so nothing needs scrolling to reach. The elements
+// move between these places; nothing is rebuilt.
+function placeLayout() {
   const sideBySide = Boolean(skymap) && SIDE_BY_SIDE.matches;
+  const panel = SIDE_PANEL.matches;
+  const wasMap = ui.imagePanel.dataset.view === 'map';
+
+  if (panel) {
+    if (ui.skymapTools.parentElement !== ui.sidePanel) ui.sidePanel.append(ui.skymapTools, ui.caption);
+  } else if (ui.skymapTools.parentElement === ui.sidePanel) {
+    ui.imageFigure.append(ui.skymapTools, ui.caption);
+  }
+  ui.sidePanel.hidden = !panel;
+
   const placed = ui.mapPanel.dataset.placed === 'true';
-  if (sideBySide === placed) return;
-  if (sideBySide) {
-    const wasMap = ui.imagePanel.dataset.view === 'map';
+  if (sideBySide && !placed) {
     ui.mapFrame.append(ui.skymapBox);
-    ui.mapFigure.append(ui.skymapTools);
     ui.mapPanel.hidden = false;
     ui.mapPanel.dataset.placed = 'true';
-    document.body.dataset.layout = 'side-by-side';
-    setView('image');
-    if (wasMap) ui.skymapBox.querySelector('canvas')?.focus({ preventScroll: true });
-  } else {
+  } else if (!sideBySide && placed) {
     ui.imageFrame.append(ui.skymapBox);
-    ui.imageFigure.insertBefore(ui.skymapTools, ui.caption);
     ui.mapPanel.hidden = true;
     delete ui.mapPanel.dataset.placed;
-    delete document.body.dataset.layout;
-    setView(shown ? 'image' : 'map');
+  }
+
+  if (sideBySide) document.body.dataset.layout = 'side-by-side';
+  else if (panel) document.body.dataset.layout = 'side-panel';
+  else delete document.body.dataset.layout;
+
+  if (sideBySide !== placed) {
+    setView(sideBySide || shown ? 'image' : 'map');
+    if (sideBySide && wasMap) ui.skymapBox.querySelector('canvas')?.focus({ preventScroll: true });
+  } else {
+    setView(ui.imagePanel.dataset.view);
   }
 }
 

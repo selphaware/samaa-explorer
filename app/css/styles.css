@@ -1259,25 +1259,21 @@ input[aria-invalid="true"] {
   stroke-linecap: round;
 }
 
-/* ---- wide screens: the sky map and the picture side by side, the SIMBAD table below them ---- */
+/* ---- wider screens: a panel beside the pictures, and from 1700 px the sky map in its own column ---- */
 
 .side-title,
-.map-panel {
+.map-panel,
+.side-panel {
   display: none;
 }
 
-/* From 1400 px the map gets its own column beside the picture, so a field can be chosen and seen
-   without switching. The two plates are as large as the window's height allows; the page is as wide as
-   they are, so the header lines up with them. */
-@media (min-width: 1400px) and (min-height: 600px) {
-  .page {
-    --plate: calc(100vh - 140px);
-    max-width: calc(2 * var(--plate) + 36px + 80px);
-    padding: 0 40px;
-  }
-
+/* From 1100 px the map's controls and the picture's caption sit in a panel to the right of the picture,
+   level with it, so Explore this field is in reach without scrolling. With the Sky map / Image tabs the
+   panel shows whichever belongs to the tab. The table stays below. */
+@media (min-width: 1100px) and (min-height: 600px) {
   .workspace {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, min(1000px, calc(100vh - 140px))) minmax(300px, 380px);
+    justify-content: start;
     gap: 28px 36px;
   }
 
@@ -1287,6 +1283,54 @@ input[aria-invalid="true"] {
 
   .image-figure {
     max-width: none;
+  }
+
+  .side-panel:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    min-width: 0;
+    padding-top: 82px;
+  }
+
+  [data-layout="side-panel"][data-view="map"] .side-panel {
+    padding-top: 43px;
+  }
+
+  .side-panel .skymap-tools {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    margin-top: 0;
+  }
+
+  .side-panel .explore-here {
+    justify-self: stretch;
+  }
+
+  .side-panel .caption {
+    margin-top: 0;
+  }
+
+  [data-layout="side-panel"][data-view="image"] .side-panel .skymap-tools,
+  [data-layout="side-panel"][data-view="map"] .side-panel .caption {
+    display: none;
+  }
+}
+
+/* From 1700 px the map gets its own column beside the picture, so a field can be chosen and seen
+   without switching. The two plates are as large as the window's height allows; the page is as wide as
+   they and the panel are, so the header lines up with them. */
+@media (min-width: 1700px) and (min-height: 600px) {
+  .page {
+    --plate: calc(100vh - 140px);
+    --side: 380px;
+    max-width: calc(2 * var(--plate) + var(--side) + 2 * 36px + 80px);
+    padding: 0 40px;
+  }
+
+  .workspace {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) var(--side);
+    justify-content: stretch;
   }
 
   .map-panel:not([hidden]) {
