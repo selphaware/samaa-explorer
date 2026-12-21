@@ -71,7 +71,9 @@ Three later Rubin images have no HiPS at CDS: noirlab2616a (Ocean of Stars), noi
 noirlab2625a (Seagull Nebula head). Their entries in rubin.json carry a "tiles" object: the page draws them
 from this site's own tiles of NOIRLab's files (tiles/rubin/<image>-<copy>/<level>/<col>_<row>.jpg, made by
 tools/rubin_tiles.py) using the astrometry NOIRLab publishes with each image (tools/rubin/tiled.csv, read
-21 December 2026), checked against Gaia DR3 stars before the tiles are uploaded. Images:
+21 December 2026), checked against Gaia DR3 stars before the tiles are uploaded. Where an image bends away
+from that astrometry (noirlab2616a), a polynomial correction fitted to Gaia DR3 stars across the whole image
+(tools/rubin/distortion.json, tools/rubin_fit_distortion.py) is part of its entry ("poly"). Images:
 NSF–DOE Vera C. Rubin Observatory/NOIRLab/SLAC/AURA, CC BY 4.0 (https://noirlab.edu/public/copyright/); the
 Seagull image's processing: T.A. Rector (University of Alaska Anchorage/NSF NOIRLab), D. de Martin and
 M. Zamani (NSF NOIRLab).

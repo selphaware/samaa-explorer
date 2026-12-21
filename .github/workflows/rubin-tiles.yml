@@ -65,6 +65,8 @@ jobs:
         run: |
           set -f
           python tools/rubin_tiles.py measure "$RUNNER_TEMP/tiles" $ONLY
+          set +f
+          for pairs in "$RUNNER_TEMP"/tiles/pairs-*.json; do python tools/rubin_fit_distortion.py "$pairs"; done
 
       - name: Keep the placement report and measured pairs
         if: always()

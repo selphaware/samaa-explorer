@@ -165,16 +165,20 @@ def find_stars(rgb, limit: int = 250):
     return list(zip(cx[keep][order][:limit], cy[keep][order][:limit]))
 
 
-def gaia_stars(ra: float, dec: float, side_deg: float) -> list[tuple[float, float]]:
-    """Gaia DR3 stars (G < 19) in a box on the sky: VizieR first, the ESA Gaia archive if VizieR fails."""
+def gaia_stars(ra: float, dec: float, side_deg: float, height_deg: float | None = None,
+               most: int = 5000) -> list[tuple[float, float]]:
+    """Gaia DR3 stars (G < 19) in a box on the sky (side_deg square, or side_deg wide and height_deg tall):
+    VizieR first, the ESA Gaia archive if VizieR fails."""
+    height_deg = height_deg or side_deg
     tries = [
         ('VizieR', 'https://vizier.cds.unistra.fr/viz-bin/asu-tsv?' + urllib.parse.urlencode({
-            '-source': 'I/355/gaiadr3', '-c': f'{ra:.6f} {dec:+.6f}', '-c.bd': f'{side_deg:.5f}',
-            '-out': 'RA_ICRS DE_ICRS', '-out.max': '5000', 'Gmag': '<19'}), '\t'),
+            '-source': 'I/355/gaiadr3', '-c': f'{ra:.6f} {dec:+.6f}', '-c.bd': f'{side_deg:.5f}x{height_deg:.5f}',
+            '-out': 'RA_ICRS DE_ICRS', '-out.max': str(most), 'Gmag': '<19'}), '\t'),
         ('the ESA Gaia archive', 'https://gea.esac.esa.int/tap-server/tap/sync?' + urllib.parse.urlencode({
             'REQUEST': 'doQuery', 'LANG': 'ADQL', 'FORMAT': 'csv',
-            'QUERY': f"SELECT TOP 5000 ra, dec FROM gaiadr3.gaia_source WHERE phot_g_mean_mag < 19 AND "
-                     f"1 = CONTAINS(POINT('ICRS', ra, dec), CIRCLE('ICRS', {ra:.6f}, {dec:.6f}, {side_deg * 0.75:.5f}))"}), ','),
+            'QUERY': f"SELECT TOP {most} ra, dec FROM gaiadr3.gaia_source WHERE phot_g_mean_mag < 19 AND "
+                     f"1 = CONTAINS(POINT('ICRS', ra, dec), CIRCLE('ICRS', {ra:.6f}, {dec:.6f}, "
+                     f"{math.hypot(side_deg, height_deg) / 2:.5f}))"}), ','),
     ]
     errors = []
     for name, url, sep in tries:
@@ -363,6 +367,11 @@ def cmd_measure(args: list[str]) -> int:
         local = [tuple(map(float, line.split(',')[:2])) for line in catalogues[image_id].read_text().splitlines() if line.strip()]
     pairs = []
     for j in range(rows_):
+        # one Gaia request per row of spots, a strip across the whole image
+        row_ra, row_dec = rubin_wcs.pixel_to_sky(w, cw / 2, (j + 0.5) * ch / rows_)
+        strip = None if local is not None else gaia_stars(row_ra, row_dec, cw * w.scale * 1.15, spot * w.scale * 1.6, most=200000)
+        if strip is not None:
+            print(f'  row {j}: {len(strip)} Gaia stars', flush=True)
         for i in range(cols):
             x0 = int((i + 0.5) * cw / cols - spot / 2)
             y0 = int((j + 0.5) * ch / rows_ - spot / 2)
@@ -370,7 +379,7 @@ def cmd_measure(args: list[str]) -> int:
             pix = [(x0 + x + 0.5, y0 + y + 0.5) for x, y in stars]
             sky = [rubin_wcs.pixel_to_sky(w, x, y) for x, y in pix]
             ra0, dec0 = rubin_wcs.pixel_to_sky(w, x0 + spot / 2, y0 + spot / 2)
-            catalogue = local if local is not None else gaia_stars(ra0, dec0, spot * w.scale * 1.5)
+            catalogue = local if local is not None else strip
             off, n, matched = offsets(sky, catalogue, ra0, dec0, with_pairs=True)
             pairs.extend({'x': round(pix[a][0], 3), 'y': round(pix[a][1], 3),
                           'ra': catalogue[b][0], 'dec': catalogue[b][1]} for a, b in matched)
@@ -381,6 +390,12 @@ def cmd_measure(args: list[str]) -> int:
            'spot_px': spot, 'pairs': pairs}
     (out / f'pairs-{row["image"]}.json').write_text(json.dumps(doc))
     print(f'  {len(pairs)} pairs written to pairs-{row["image"]}.json', flush=True)
+    if os.environ.get('GITHUB_ACTIONS'):
+        # The run's artifacts may not be reachable from where the fit is done; the log always is.
+        print(f'PAIRS-BEGIN {json.dumps({k: v for k, v in doc.items() if k != "pairs"})}')
+        for q in pairs:
+            print(f'{q["x"]:.3f} {q["y"]:.3f} {q["ra"]:.8f} {q["dec"]:.8f}')
+        print('PAIRS-END', flush=True)
     return 0
 
 
