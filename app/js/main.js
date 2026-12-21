@@ -7,7 +7,7 @@ import { SURVEYS, DEFAULT_SURVEY, CREDIT as HIPS2FITS_CREDIT, fetchCutout } from
 import { coneSearch, fieldCensus } from './services/simbad.js';
 import { createSkyMap } from './skymap.js';
 import {
-  loadWebb, imagesInField, webbFrame, clearSurround, squaredFrame, WEBB_HIPS, WEBB_LABEL, WEBB_CREDIT, WEBB_SIZE_PX,
+  loadWebb, imagesInField, choosePicture, pictureFrame, maskPicture, esaWebbPage, WEBB_HIPS, WEBB_LABEL, WEBB_CREDIT, WEBB_SIZE_PX,
 } from './webb.js';
 
 const IMAGE_SIZE_PX = 800; // survey cutouts: at least this, more when the picture is shown larger
@@ -618,8 +618,8 @@ async function showImages(view) {
   const sources = { survey: { kind: 'survey', status: 'loading', view } };
   const found = webbData ? imagesInField(webbData.images, view)[0] : null;
   if (found) {
-    const frame = webbFrame(found.image, view);
-    sources.webb = { kind: 'webb', status: 'loading', image: found.image, view: { ...view, ...frame } };
+    const picture = choosePicture(found.image, view);
+    sources.webb = { kind: 'webb', status: 'loading', image: found.image, picture, view: { ...view, ...pictureFrame(picture, view) } };
   }
   const state = { view, sources, active: sources.webb ? 'webb' : 'survey', notice: '', note: '' };
   shown = state;
@@ -658,24 +658,11 @@ async function loadSurvey(state) {
 async function loadWebbImage(state) {
   const source = state.sources.webb;
   try {
-    let frame = source.view;
-    let result = await clearSurround(await fetchWebb(frame));
+    // One request: the frame already squares the picture, and the cut keeps only the picture itself.
+    const result = await maskPicture(await fetchWebb(source.view), source.picture, source.view);
     if (result.share < MIN_PICTURE_SHARE) {
       source.status = 'empty';
     } else {
-      const squared = squaredFrame(frame, result.shape, WEBB_SIZE_PX);
-      if (squared) {
-        try {
-          const second = await clearSurround(await fetchWebb(squared));
-          if (second.share >= MIN_PICTURE_SHARE) {
-            frame = { ...frame, ...squared };
-            result = second;
-          }
-        } catch {
-          // the first cutout is still a good picture: keep it
-        }
-      }
-      source.view = frame;
       source.url = keepUrl(result.blob);
       source.status = 'ok';
     }
@@ -853,7 +840,7 @@ function orientation(rotation, scale) {
     + `The scale bar is ${scale.label} long.`;
 }
 
-function renderWebbCaption({ image, view }, scale) {
+function renderWebbCaption({ image, picture, view }, scale) {
   const { ra, dec, fov, target, rotation = 0 } = view;
   const sourceLine = line('caption-survey', `${WEBB_LABEL} `);
   const hipsId = document.createElement('code');
@@ -874,8 +861,24 @@ function renderWebbCaption({ image, view }, scale) {
     line('caption-coords',
       `Centre RA ${deg(ra, 6)}°, Dec ${signedDeg(dec, 6)}° (ICRS) · FoV ${fov}° · ${WEBB_SIZE_PX} × ${WEBB_SIZE_PX} px, TAN`),
     line('caption-orient', orientation(rotation, scale)),
-    line('caption-credit', `${WEBB_CREDIT} ${HIPS2FITS_CREDIT}`),
+    webbCreditLine(picture),
   ].filter(Boolean));
+}
+
+// "Image weic2219a: NASA, …" with the ID linked to its ESA/Webb page (which carries the full credit).
+function webbCreditLine(picture) {
+  const credit = line('caption-credit', '');
+  const page = esaWebbPage(picture);
+  if (page) {
+    const link = document.createElement('a');
+    link.href = page;
+    link.rel = 'noopener';
+    link.textContent = picture.image;
+    credit.append('Image ', link, `: ${WEBB_CREDIT} The full credit is on its ESA/Webb page. ${HIPS2FITS_CREDIT}`);
+  } else {
+    credit.append(`Image: ${WEBB_CREDIT} Each image’s full credit is on esawebb.org. ${HIPS2FITS_CREDIT}`);
+  }
+  return credit;
 }
 
 function renderCaption({ ra, dec, fov, survey, target, size = IMAGE_SIZE_PX }, scale, note = '') {
