@@ -4,7 +4,8 @@
 // zooms, and sizes the field frame, which outlines exactly the area a cutout of that FoV covers.
 // It reads only the page's own data files and never calls a service; it changes the form only when
 // the user acts on the map (onPick / onPickPreset / onPickWebb), never when the form moves it (setTarget).
-// Webb images are drawn as their outlines, or as hexagons where an outline would be too small to see.
+// Telescope images are drawn as their outlines, or where an outline would be too small to see, as a hexagon
+// (Webb, like one of its mirror segments) or a circle (Rubin, like its single round mirror).
 
 const DATA_URLS = {
   stars: 'data/sky/stars.json',
@@ -55,6 +56,15 @@ const STYLE = {
   webbFill: 'rgba(196, 172, 255, 0.12)',
   webbSelected: '#e4d8ff',
   webbLabel: 'rgba(222, 210, 255, 0.95)',
+  rubin: 'rgba(110, 222, 196, 0.92)',
+  rubinFill: 'rgba(110, 222, 196, 0.07)',
+  rubinSelected: '#c4fbe9',
+  rubinLabel: 'rgba(196, 246, 230, 0.95)',
+};
+// The colours of a telescope image's outline, symbol and label.
+const TONE = {
+  webb: { line: STYLE.webb, fill: STYLE.webbFill, selected: STYLE.webbSelected, label: STYLE.webbLabel, name: 'Webb image' },
+  rubin: { line: STYLE.rubin, fill: STYLE.rubinFill, selected: STYLE.rubinSelected, label: STYLE.rubinLabel, name: 'Rubin image' },
 };
 const WEBB_OUTLINE_MIN_PX = 12; // smaller outlines are drawn as a hexagon instead
 const FONT_UI = '"Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -135,12 +145,16 @@ export function createSkyMap(els, callbacks) {
       presets = list.map((p) => ({ id: p.id, label: p.label, category: p.category, fov: p.fov, ...vector(p.ra * DEG, p.dec * DEG) }));
       invalidate();
     },
-    /** The Webb images to draw: { id, name, named, ra, dec, fov, outline: rings of [ra, dec] }. */
+    /**
+     * The telescope images to draw: { telescope, id, name, named, ra, dec, fov, outline: rings of [ra, dec] }.
+     * Larger ones are drawn first, so an image lying inside another stays on top and can be clicked.
+     */
     setWebb(list) {
-      webb = list.map((w) => ({
+      webb = [...list].sort((a, b) => b.fov - a.fov).map((w) => ({
+        tone: TONE[w.telescope] ?? TONE.webb,
         id: w.id,
         name: w.name,
-        label: w.named ? w.name : 'Webb image',
+        label: w.named ? w.name : (TONE[w.telescope] ?? TONE.webb).name,
         fov: w.fov,
         ...vector(w.ra * DEG, w.dec * DEG),
         rings: w.outline.map((ring) => ring.map(([ra, dec]) => vector(ra * DEG, dec * DEG))),
@@ -856,10 +870,10 @@ export function createSkyMap(els, callbacks) {
         pts.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
         ctx.closePath();
       }
-      ctx.fillStyle = STYLE.webbFill;
+      ctx.fillStyle = item.tone.fill;
       ctx.fill();
       ctx.lineWidth = isSelected || item === hovered ? 1.8 : 1.2;
-      ctx.strokeStyle = isSelected || item === hovered ? STYLE.webbSelected : STYLE.webb;
+      ctx.strokeStyle = isSelected || item === hovered ? item.tone.selected : item.tone.line;
       ctx.stroke();
       onScreenOutlines.push({ webb: item, rings, sx: (x0 + x1) / 2, sy: y0, label: item.label, fov: item.fov });
     }
@@ -885,8 +899,9 @@ export function createSkyMap(els, callbacks) {
       if (m.sx < -10 || m.sy < -10 || m.sx > size.w + 10 || m.sy > size.h + 10) continue;
       const isSelected = m.webb.id === selectedWebbId;
       ctx.lineWidth = isSelected ? 1.8 : 1.2;
-      ctx.strokeStyle = isSelected || m.webb === hovered ? STYLE.webbSelected : STYLE.webb;
-      drawHexagon(ctx, m.sx, m.sy, isSelected ? s + 1 : s);
+      ctx.strokeStyle = isSelected || m.webb === hovered ? m.webb.tone.selected : m.webb.tone.line;
+      if (m.webb.tone === TONE.rubin) drawCircle(ctx, m.sx, m.sy, isSelected ? s + 1 : s);
+      else drawHexagon(ctx, m.sx, m.sy, isSelected ? s + 1 : s);
       onScreenMarkers.push({ ...m, label: m.webb.label, fov: m.webb.fov });
     }
     for (const m of visible) {
@@ -897,12 +912,12 @@ export function createSkyMap(els, callbacks) {
       if (m.matches || isSelected) onScreenMarkers.push(m);
     }
 
-    // Labels: the selected preset or Webb image always; the others when few enough are on screen to read.
+    // Labels: the selected preset or telescope image always; the others when few enough are on screen to read.
     ctx.font = `12px ${FONT_UI}`;
     const selected = visible.find((m) => m.preset.id === selectedId)
       ?? [...onScreenMarkers, ...onScreenOutlines].find((m) => m.webb && m.webb.id === selectedWebbId);
     if (selected) {
-      const colour = selected.webb ? STYLE.webbSelected : STYLE.selected;
+      const colour = selected.webb ? selected.webb.tone.selected : STYLE.selected;
       const atCentre = Math.hypot(selected.sx - cx, selected.sy - cy) < 3 || selected.rings;
       if (atCentre) {
         const below = drawText(selected.label, cx, cy + frame.box + 16, colour, placed, 2, 'center');
@@ -913,8 +928,8 @@ export function createSkyMap(els, callbacks) {
     if (candidates.length <= 40 || view.zoom >= 10) {
       candidates.sort((a, b) => b.fov - a.fov); // larger objects first
       for (const m of candidates.slice(0, 60)) {
-        if (m.rings) drawText(m.label, m.sx, m.sy - 6, STYLE.webbLabel, placed, 2, 'center');
-        else placeLabel(m, s, placed, m.webb ? STYLE.webbLabel : STYLE.label, false);
+        if (m.rings) drawText(m.label, m.sx, m.sy - 6, m.webb.tone.label, placed, 2, 'center');
+        else placeLabel(m, s, placed, m.webb ? m.webb.tone.label : STYLE.label, false);
       }
     }
   }
@@ -1200,7 +1215,7 @@ export function createSkyMap(els, callbacks) {
     if (next === hovered) return;
     hovered = next;
     if (m) {
-      els.tip.textContent = m.preset ? `${m.preset.label} · ${m.preset.category}` : `${m.webb.name} · Webb image`;
+      els.tip.textContent = m.preset ? `${m.preset.label} · ${m.preset.category}` : `${m.webb.name} · ${m.webb.tone.name}`;
       const at = m.rings ? pointerAt : m;
       els.tip.style.left = `${at.sx}px`;
       els.tip.style.top = `${at.sy}px`;
@@ -1397,6 +1412,13 @@ export function drawSymbol(c, category, x, y, s) {
   }
   c.stroke();
   c.setLineDash([]);
+}
+
+/** A Rubin image too small to outline: a circle, like the telescope's single round mirror. */
+export function drawCircle(c, x, y, s) {
+  c.beginPath();
+  c.arc(x, y, s * 1.05, 0, 2 * Math.PI);
+  c.stroke();
 }
 
 /** A Webb image too small to outline: a hexagon, like one of the telescope's mirror segments. */

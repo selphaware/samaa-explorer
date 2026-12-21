@@ -42,6 +42,8 @@
   --star: #a9cdf5;
   --webb: #c4acff;
   --webb-bright: #e4d8ff;
+  --rubin: #6edec4;
+  --rubin-bright: #c4fbe9;
   --error: #ffb9ab;
   --error-bg: #3a1624;
   --error-rule: #7d3243;
@@ -332,6 +334,21 @@ input[aria-invalid="true"] {
   fill: none;
   stroke: var(--webb);
   stroke-width: 1.3;
+}
+
+/* The hint takes the colour and symbol of the telescope whose image Explore shows first. */
+.webb-hint .hint-rubin,
+.webb-hint[data-telescope="rubin"] .hint-webb {
+  display: none;
+}
+
+.webb-hint[data-telescope="rubin"] {
+  color: var(--rubin-bright);
+}
+
+.webb-hint[data-telescope="rubin"] .hint-rubin {
+  display: block;
+  stroke: var(--rubin);
 }
 
 /* ---- alerts ---- */
@@ -645,7 +662,11 @@ input[aria-invalid="true"] {
   cursor: pointer;
 }
 
-.source-switch button + button {
+.source-switch button[hidden] {
+  display: none;
+}
+
+.source-switch button:not([hidden]) ~ button:not([hidden]) {
   border-left: 1px solid var(--rule-strong);
 }
 
@@ -662,6 +683,10 @@ input[aria-invalid="true"] {
   fill: none;
   stroke: var(--webb);
   stroke-width: 1.4;
+}
+
+#source-rubin svg {
+  stroke: var(--rubin);
 }
 
 .image-actions {
@@ -990,6 +1015,10 @@ input[aria-invalid="true"] {
 
 .skymap-legend .legend-webb svg {
   stroke: var(--webb);
+}
+
+.skymap-legend .legend-rubin svg {
+  stroke: var(--rubin);
 }
 
 /* ---- objects panel head: row count + sort ---- */
