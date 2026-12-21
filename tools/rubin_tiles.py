@@ -368,32 +368,40 @@ def cmd_measure(args: list[str]) -> int:
     if image_id in catalogues:
         local = [tuple(map(float, line.split(',')[:2])) for line in catalogues[image_id].read_text().splitlines() if line.strip()]
     pairs = []
-    group = 3  # spots per Gaia request: a request answers at most about 32,000 stars, so keep each well below that
-    strips = {}
+    group_ok = local is None  # ask Gaia for three spots at a time until such a request fails, then spot by spot
+    cache = {}
+
+    def catalogue_for(i: int, j: int, ra0: float, dec0: float):
+        nonlocal group_ok
+        if local is not None:
+            return local
+        key = (i // 3, j)
+        if group_ok and key not in cache:
+            first, last = (i // 3) * 3, min(cols, (i // 3 + 1) * 3)
+            bra, bdec = rubin_wcs.pixel_to_sky(w, (first + last) / 2 * cw / cols, (j + 0.5) * ch / rows_)
+            try:
+                found = gaia_stars(bra, bdec, (last - first) * cw / cols * w.scale * 1.15, spot * w.scale * 1.6, most=30000)
+            except RuntimeError as err:
+                group_ok = False
+                print(f'  spots {first}-{last - 1}, row {j}: request failed ({err}); asking spot by spot from now on', flush=True)
+            else:
+                if len(found) >= 30000:  # a request answers at most about 32,000 stars: never use a cut-off answer
+                    raise SystemExit(f'the Gaia request for spots {first}-{last - 1}, row {j} was cut off at {len(found)} stars')
+                cache[key] = found
+                print(f'  spots {first}-{last - 1}, row {j}: {len(found)} Gaia stars', flush=True)
+        if key in cache:
+            return cache[key]
+        return gaia_stars(ra0, dec0, spot * w.scale * 1.5)
+
     for j in range(rows_):
         for i in range(cols):
-            if local is None and (i // group, j) not in strips:
-                first, last = (i // group) * group, min(cols, (i // group + 1) * group)
-                bx, by = (first + last) / 2 * cw / cols, (j + 0.5) * ch / rows_
-                bra, bdec = rubin_wcs.pixel_to_sky(w, bx, by)
-                try:
-                    stars_ = gaia_stars(bra, bdec, (last - first) * cw / cols * w.scale * 1.15, spot * w.scale * 1.6, most=30000)
-                    if len(stars_) >= 30000:
-                        raise SystemExit(f'the Gaia request for spots {first}-{last - 1}, row {j} was cut off at {len(stars_)} stars')
-                    print(f'  spots {first}-{last - 1}, row {j}: {len(stars_)} Gaia stars', flush=True)
-                except RuntimeError as err:
-                    stars_ = None  # too big for the service that answered: ask spot by spot below
-                    print(f'  spots {first}-{last - 1}, row {j}: one request failed ({err}); asking spot by spot', flush=True)
-                strips[(i // group, j)] = stars_
             x0 = int((i + 0.5) * cw / cols - spot / 2)
             y0 = int((j + 0.5) * ch / rows_ - spot / 2)
             stars = find_stars(read_region(out, row, x0, y0, spot, spot), limit=400)
             pix = [(x0 + x + 0.5, y0 + y + 0.5) for x, y in stars]
             sky = [rubin_wcs.pixel_to_sky(w, x, y) for x, y in pix]
             ra0, dec0 = rubin_wcs.pixel_to_sky(w, x0 + spot / 2, y0 + spot / 2)
-            catalogue = local if local is not None else strips[(i // group, j)]
-            if catalogue is None:
-                catalogue = gaia_stars(ra0, dec0, spot * w.scale * 1.5)
+            catalogue = catalogue_for(i, j, ra0, dec0)
             off, n, matched = offsets(sky, catalogue, ra0, dec0, with_pairs=True)
             pairs.extend({'x': round(pix[a][0], 3), 'y': round(pix[a][1], 3),
                           'ra': catalogue[b][0], 'dec': catalogue[b][1]} for a, b in matched)
