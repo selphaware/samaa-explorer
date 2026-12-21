@@ -1,13 +1,13 @@
 // UI wiring: preset library → form → validation → image + catalogue panels, with loading, error and
 // empty states. A Custom position is remembered in localStorage; every view is mirrored in the URL hash.
 // All network access goes through the service adapters; this module never builds a service URL itself.
-// When a Webb (JWST) image lies in the field, Explore fetches it as well and shows it first.
+// When a Webb (JWST) or Rubin image lies in the field, Explore fetches it as well and shows it first.
 import { loadPresets, DEFAULT_PRESET_ID } from './presets.js';
 import { SURVEYS, DEFAULT_SURVEY, CREDIT as HIPS2FITS_CREDIT, fetchCutout } from './services/hips2fits.js';
 import { coneSearch, fieldCensus } from './services/simbad.js';
 import { createSkyMap } from './skymap.js';
 import {
-  loadWebb, imagesInField, webbFrame, clearSurround, squaredFrame, WEBB_HIPS, WEBB_LABEL, WEBB_CREDIT, WEBB_SIZE_PX,
+  loadPictures, imagesInField, choosePicture, pictureFrame, maskPicture, TELESCOPES, PICTURE_SIZE_PX,
 } from './webb.js';
 
 const IMAGE_SIZE_PX = 800; // survey cutouts: at least this, more when the picture is shown larger
@@ -25,7 +25,7 @@ const STORAGE_LAST = 'samaa.lastPreset'; // 'custom' or a preset id; only 'custo
 const STORAGE_MARKS = 'samaa.marks'; // 'off' when the viewer hid the marks drawn over the picture
 const LINK_KEYS = ['ra', 'dec', 'fov', 'hips'];
 // Lengths the scale bar may take, in arcseconds (1″ … 5°); the longest one within a quarter of the field is used.
-const MIN_PICTURE_SHARE = 0.005; // a Webb cutout with less of its area drawn holds no picture
+const MIN_PICTURE_SHARE = 0.005; // a telescope cutout with less of its area drawn holds no picture
 const SCALE_STEPS_ARCSEC = [1, 2, 5, 10, 20, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 18000];
 
 const $ = (selector) => document.querySelector(selector);
@@ -45,6 +45,7 @@ const ui = {
   imagePanel: $('#image-panel'),
   imageSources: $('#image-sources'),
   sourceWebb: $('#source-webb'),
+  sourceRubin: $('#source-rubin'),
   sourceSurvey: $('#source-survey'),
   viewMap: $('#view-map'),
   viewImage: $('#view-image'),
@@ -106,8 +107,8 @@ const DEFAULT_SORT = 'refs';
 
 let busy = false;
 let imageUrls = []; // blob URLs of the current Explore's pictures, revoked by the next Explore
-let shown = null; // { view, sources: { webb?, survey }, active }: the pictures of the current Explore
-let webbData = null; // { images, byId } once data/sky/jwst.json has loaded
+let shown = null; // { view, sources: { webb?, rubin?, survey }, active }: the pictures of the current Explore
+const pictureData = {}; // telescope kind → { images, byId }, once its list has loaded
 let loadedObjects = []; // rows of the last successful catalogue query, in server order
 let library = { presets: [], byId: new Map(), categories: [] };
 let libraryProblem = ''; // stays in #form-error next to any validation message
@@ -148,6 +149,7 @@ ui.webb.addEventListener('change', () => {
   if (ui.webb.value) pickWebb(ui.webb.value);
 });
 ui.sourceWebb.addEventListener('click', () => showSource('webb'));
+ui.sourceRubin.addEventListener('click', () => showSource('rubin'));
 ui.sourceSurvey.addEventListener('click', () => showSource('survey'));
 ui.marksToggle.addEventListener('click', () => {
   const show = ui.imagePanel.dataset.marks === 'off';
@@ -191,16 +193,20 @@ new ResizeObserver(levelPlates).observe(ui.skymapTools);
 
 start();
 
-// Load the library (and the Webb image list, which only adds to the page), then decide the initial
+// Load the library (and the telescope image lists, which only add to the page), then decide the initial
 // state: URL hash → stored Custom set → the default preset.
 async function start() {
-  const webbLoad = loadWebb().then((data) => {
-    webbData = data;
-    renderWebbOptions(data);
-    skymap?.setWebb(data.images);
-  }, () => {
-    // Without the list the page simply has no Webb layer; nothing else depends on it.
-    ui.webb.closest('.webb-control').hidden = true;
+  const pictureLoad = Promise.allSettled(TELESCOPES.map((t) => loadPictures(t).then((data) => {
+    pictureData[t.kind] = data;
+  }))).then(() => {
+    const images = pictureImages();
+    // Without the lists the page simply has no telescope layer; nothing else depends on it.
+    if (!images.length) {
+      ui.webb.closest('.webb-control').hidden = true;
+      return;
+    }
+    renderPictureOptions();
+    skymap?.setWebb(images);
   });
   try {
     library = await loadPresets();
@@ -211,7 +217,7 @@ async function start() {
     libraryProblem = err.message;
     setFormError('');
   }
-  await webbLoad;
+  await pictureLoad;
 
   const link = readLink();
   if (link?.view) {
@@ -264,53 +270,102 @@ function applySelection(event) {
   syncMap({ animate: Boolean(event) });
 }
 
-// ---- Webb images ----
+// ---- telescope images (Webb, Rubin) ----
 
-function renderWebbOptions({ images }) {
-  const named = document.createElement('optgroup');
-  named.label = 'By object';
-  const unnamed = document.createElement('optgroup');
-  unnamed.label = 'By position';
-  for (const image of images) (image.named ? named : unnamed).append(new Option(image.name, image.id));
-  ui.webb.append(named, unnamed);
-  ui.webb.options[0].textContent = `Go to a Webb image (${images.length})…`;
+// Every loaded telescope image, Webb first.
+function pictureImages() {
+  return TELESCOPES.flatMap((t) => pictureData[t.kind]?.images ?? []);
+}
+
+function telescopeOf(kind) {
+  return TELESCOPES.find((t) => t.kind === kind);
+}
+
+function renderPictureOptions() {
+  const groups = [];
+  for (const t of TELESCOPES) {
+    const data = pictureData[t.kind];
+    if (!data) continue;
+    const named = data.images.filter((im) => im.named);
+    const unnamed = data.images.filter((im) => !im.named);
+    for (const [list, how] of [[named, 'by object'], [unnamed, 'by position']]) {
+      if (!list.length) continue;
+      const group = document.createElement('optgroup');
+      group.label = unnamed.length ? `${t.name} · ${how}` : t.label;
+      for (const image of list) group.append(new Option(image.name, image.id));
+      groups.push(group);
+    }
+  }
+  ui.webb.append(...groups);
+  ui.webb.options[0].textContent = `Go to a telescope image (${pictureImages().length})…`;
   ui.webb.disabled = false;
   syncWebb();
 }
 
-// A Webb image chosen in the list or on the map frames the field on it, as a Custom position.
+// A telescope image chosen in the list or on the map frames the field on it, as a Custom position.
 function pickWebb(id, { fromMap = false } = {}) {
-  const image = webbData?.byId.get(id);
+  const image = pictureImages().find((im) => im.id === id);
   if (!image) return;
   fillInputs({ ra: trimNumber(image.ra, 5), dec: trimNumber(image.dec, 5), fov: trimNumber(image.fov, 3) });
   rememberCustom();
   setFormError('');
-  if (!fromMap) syncMap({ animate: true, fit: true }); // Webb images are small: zoom in to show the outline
+  if (!fromMap) syncMap({ animate: true, fit: true }); // zoom to show the outline
   else syncWebb();
 }
 
-// The Webb image whose frame the form holds (selected in the list), or null.
+// The telescope image whose frame the form holds (selected in the list), or null.
 function framedWebb(values) {
-  if (!webbData || !values) return null;
-  return webbData.images.find((im) => Math.abs(im.ra - values.ra) < 1e-4 && Math.abs(im.dec - values.dec) < 1e-4
+  if (!values) return null;
+  return pictureImages().find((im) => Math.abs(im.ra - values.ra) < 1e-4 && Math.abs(im.dec - values.dec) < 1e-4
     && Math.abs(im.fov - values.fov) < 1e-4) ?? null;
 }
 
-// Keeps the Webb list and the hint under the form in step with the field the form describes.
+// The telescope images in a field, per telescope: [{ t, found: [{ image, overlap }] }], in the order Explore
+// shows them. Webb comes first, then Rubin, unless the field is framed on an image picked in the list or on
+// the map: that image's telescope comes first, and that image first within it.
+function telescopeImages(values) {
+  if (!values) return [];
+  const framed = framedWebb(values);
+  const all = TELESCOPES.map((t) => {
+    const found = pictureData[t.kind] ? imagesInField(pictureData[t.kind].images, values) : [];
+    if (framed && framed.telescope === t.kind) {
+      const i = found.findIndex((f) => f.image === framed);
+      if (i > 0) found.unshift(...found.splice(i, 1));
+    }
+    return { t, found };
+  }).filter((x) => x.found.length);
+  if (framed) all.sort((a, b) => (b.t.kind === framed.telescope) - (a.t.kind === framed.telescope));
+  return all;
+}
+
+// Keeps the image list and the hint under the form in step with the field the form describes.
 function syncWebb(values = formValues()) {
-  if (!webbData) return;
+  if (!pictureImages().length) return;
   const framed = framedWebb(values);
   ui.webb.value = framed ? framed.id : '';
-  const found = values ? imagesInField(webbData.images, values) : [];
+  const found = telescopeImages(values);
   if (!found.length) {
     ui.webbHint.hidden = true;
     return;
   }
-  const first = found[0].image;
-  ui.webbHintText.textContent = found.length > 1
-    ? `${found.length} Webb images lie in this field. Explore shows ${first.named ? first.name : 'the largest'} first.`
-    : `A Webb image lies in this field${first.named ? `: ${first.name}` : ''}. Explore shows it first.`;
+  const [first] = found;
+  const top = first.found[0].image;
+  const what = (x) => (x.found.length > 1 ? `${x.found.length} ${x.t.name} images` : `a ${x.t.name} image`);
+  let text;
+  if (found.length > 1) {
+    text = `${capitalise(found.map(what).join(' and '))} lie in this field. Explore shows the ${first.t.name} image first.`;
+  } else if (first.found.length > 1) {
+    text = `${first.found.length} ${first.t.name} images lie in this field. Explore shows ${top.named ? top.name : 'the largest'} first.`;
+  } else {
+    text = `A ${first.t.name} image lies in this field${top.named ? `: ${top.name}` : ''}. Explore shows it first.`;
+  }
+  ui.webbHintText.textContent = text;
+  ui.webbHint.dataset.telescope = first.t.kind;
   ui.webbHint.hidden = false;
+}
+
+function capitalise(text) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 // Typing in a coordinate input makes the current values the Custom set.
@@ -610,24 +665,25 @@ function pickPresetFromMap(id) {
 
 // ---- image panel ----
 
-// Every Explore fetches the survey cutout of the field. When a Webb image lies in the field it is
-// fetched too, framed on the Webb image, and shown first; the switch above the frame flips between them.
+// Every Explore fetches the survey cutout of the field. When a Webb or Rubin image lies in the field it is
+// fetched too, framed on that image, and shown first (Webb before Rubin); the switch above the frame flips
+// between them.
 async function showImages(view) {
   for (const url of imageUrls) URL.revokeObjectURL(url);
   imageUrls = [];
   const sources = { survey: { kind: 'survey', status: 'loading', view } };
-  const found = webbData ? imagesInField(webbData.images, view)[0] : null;
-  if (found) {
-    const frame = webbFrame(found.image, view);
-    sources.webb = { kind: 'webb', status: 'loading', image: found.image, view: { ...view, ...frame } };
+  const found = telescopeImages(view);
+  for (const { t, found: [{ image }] } of found) {
+    const picture = choosePicture(image, view);
+    sources[t.kind] = { kind: t.kind, telescope: t, status: 'loading', image, picture, view: { ...view, ...pictureFrame(picture, view) } };
   }
-  const state = { view, sources, active: sources.webb ? 'webb' : 'survey', notice: '', note: '' };
+  const state = { view, sources, active: found.length ? found[0].t.kind : 'survey', notice: '', note: '' };
   shown = state;
   ui.sourceSurvey.textContent = view.survey.label;
   ui.imagePanel.setAttribute('aria-busy', 'true');
   showSource(state.active);
   const loads = [loadSurvey(state)];
-  if (sources.webb) loads.push(loadWebbImage(state));
+  for (const t of TELESCOPES) if (sources[t.kind]) loads.push(loadPictureImage(state, t.kind));
   await Promise.allSettled(loads);
   if (shown === state) ui.imagePanel.removeAttribute('aria-busy');
 }
@@ -648,60 +704,45 @@ async function loadSurvey(state) {
   if (shown === state && state.active === 'survey') showSource('survey');
 }
 
-// hips2fits paints the sky around a Webb image in a flat colour; that surround is made transparent here.
-// hips2fits draws north up, but most Webb pictures are turned on the sky, and the shipped frames come
-// from coarse coverage maps; so when the first cutout shows the picture turned, or filling less of the
-// frame than it could, it is fetched once more, turned square and framed on the picture. A cutout with
-// (almost) no picture in it is not an error: the coverage map lists a few spots that hips2fits cannot
-// draw, so the Webb choice is withdrawn quietly and the survey shown with a note. A failed request is
-// an error, reported with the service's words, and the survey picture is shown in its place.
-async function loadWebbImage(state) {
-  const source = state.sources.webb;
+// A telescope picture is cut from its HiPS with one request, framed (and turned square) on the picture,
+// and cut to the picture's own corners in the browser. A cutout with (almost) no picture in it is not an
+// error: the coverage map can list a spot hips2fits cannot draw, so that picture is withdrawn quietly and
+// the survey shown with a note. A failed request is an error, reported with the service's words, and the
+// survey picture is shown in its place.
+async function loadPictureImage(state, kind) {
+  const source = state.sources[kind];
+  const t = source.telescope;
   try {
-    let frame = source.view;
-    let result = await clearSurround(await fetchWebb(frame));
+    const result = await maskPicture(await fetchPicture(t, source.view), source.picture, source.view);
     if (result.share < MIN_PICTURE_SHARE) {
       source.status = 'empty';
     } else {
-      const squared = squaredFrame(frame, result.shape, WEBB_SIZE_PX);
-      if (squared) {
-        try {
-          const second = await clearSurround(await fetchWebb(squared));
-          if (second.share >= MIN_PICTURE_SHARE) {
-            frame = { ...frame, ...squared };
-            result = second;
-          }
-        } catch {
-          // the first cutout is still a good picture: keep it
-        }
-      }
-      source.view = frame;
       source.url = keepUrl(result.blob);
       source.status = 'ok';
     }
   } catch (err) {
     source.status = 'error';
-    source.error = `Webb image error: ${err.message}`;
+    source.error = `${t.name} image error: ${err.message}`;
   }
   if (shown !== state) return;
   if (source.status === 'empty') {
-    delete state.sources.webb;
-    const what = source.image.named ? source.image.name : 'a Webb image';
-    state.note = `No Webb picture here: the CDS coverage map lists ${what} in this field, but hips2fits returned no picture for it.`;
-    if (state.active === 'webb') showSource('survey');
+    delete state.sources[kind];
+    const what = source.image.named ? source.image.name : `a ${t.name} image`;
+    state.note = `No ${t.name} picture here: the CDS coverage map lists ${what} in this field, but hips2fits returned no picture for it.`;
+    if (state.active === kind) showSource('survey');
     else renderSourceSwitch(state);
     return;
   }
-  if (source.status === 'error' && state.active === 'webb') {
+  if (source.status === 'error' && state.active === kind) {
     state.notice = `${source.error}. Showing the ${state.view.survey.label} survey image instead.`;
     showSource('survey');
-  } else if (state.active === 'webb') showSource('webb');
+  } else if (state.active === kind) showSource(kind);
   else renderSourceSwitch(state);
 }
 
-// PNG, not JPEG: some Webb images carry transparency, which hips2fits's JPEG flattens onto white.
-function fetchWebb({ ra, dec, fov, rotation = 0 }) {
-  return fetchCutout({ hips: WEBB_HIPS, ra, dec, fov, rotation, width: WEBB_SIZE_PX, height: WEBB_SIZE_PX, format: 'png' });
+// PNG, not JPEG: some pictures carry transparency, which hips2fits's JPEG flattens onto white.
+function fetchPicture(telescope, { ra, dec, fov, rotation = 0 }) {
+  return fetchCutout({ hips: telescope.hips, ra, dec, fov, rotation, width: PICTURE_SIZE_PX, height: PICTURE_SIZE_PX, format: 'png' });
 }
 
 function keepUrl(blob) {
@@ -710,7 +751,7 @@ function keepUrl(blob) {
   return url;
 }
 
-// Shows one of the current Explore's pictures ('webb' or 'survey') with its caption and marks.
+// Shows one of the current Explore's pictures ('webb', 'rubin' or 'survey') with its caption and marks.
 function showSource(kind) {
   const state = shown;
   const source = state?.sources[kind];
@@ -721,7 +762,7 @@ function showSource(kind) {
   ui.caption.replaceChildren();
   clearImage();
   if (source.status === 'loading') {
-    setImageStatus(kind === 'webb' ? 'Loading the Webb image…' : `Loading ${source.view.survey.label} cutout…`);
+    setImageStatus(source.telescope ? `Loading the ${source.telescope.name} image…` : `Loading ${source.view.survey.label} cutout…`);
     return;
   }
   if (source.status === 'error') {
@@ -730,13 +771,13 @@ function showSource(kind) {
     return;
   }
   const { view } = source;
-  displayImage(source.url, kind === 'webb' ? webbAltText(source) : altText(view)).then(() => {
+  displayImage(source.url, source.telescope ? pictureAltText(source) : altText(view)).then(() => {
     if (shown !== state || state.active !== kind) return;
     setImageStatus('');
     ui.fullOpen.disabled = false;
     const scale = scaleFor(view.fov);
     showOverlay(scale, view.rotation ?? 0);
-    if (kind === 'webb') renderWebbCaption(source, scale);
+    if (source.telescope) renderPictureCaption(source, scale);
     else renderCaption({ ...view, size: source.size }, scale, state.note);
   }, (err) => {
     if (shown !== state || state.active !== kind) return;
@@ -746,11 +787,14 @@ function showSource(kind) {
   });
 }
 
-// The switch appears only when the Explore found a Webb image; a failed Webb picture stays selectable,
-// so its error can be read again.
+// The switch appears only when the Explore found a telescope image; a failed one stays selectable, so its
+// error can be read again.
 function renderSourceSwitch(state) {
-  ui.imageSources.hidden = !state.sources.webb;
-  ui.sourceWebb.setAttribute('aria-pressed', String(state.active === 'webb'));
+  ui.imageSources.hidden = !TELESCOPES.some((t) => state.sources[t.kind]);
+  for (const [button, kind] of [[ui.sourceWebb, 'webb'], [ui.sourceRubin, 'rubin']]) {
+    button.hidden = !state.sources[kind];
+    button.setAttribute('aria-pressed', String(state.active === kind));
+  }
   ui.sourceSurvey.setAttribute('aria-pressed', String(state.active === 'survey'));
 }
 
@@ -816,9 +860,9 @@ function altText({ ra, dec, fov, survey, target }) {
   return `${survey.label} survey image: ${where} RA ${deg(ra, 4)}°, Dec ${signedDeg(dec, 4)}°, ${fov}° field of view`;
 }
 
-function webbAltText({ image, view }) {
+function pictureAltText({ telescope, image, view }) {
   const what = image.named ? image.name : 'an unnamed field';
-  return `James Webb Space Telescope image of ${what}, centred on RA ${deg(view.ra, 4)}°, Dec ${signedDeg(view.dec, 4)}°, `
+  return `${telescope.fullName} image of ${what}, centred on RA ${deg(view.ra, 4)}°, Dec ${signedDeg(view.dec, 4)}°, `
     + `${view.fov}° field of view`;
 }
 
@@ -853,11 +897,11 @@ function orientation(rotation, scale) {
     + `The scale bar is ${scale.label} long.`;
 }
 
-function renderWebbCaption({ image, view }, scale) {
+function renderPictureCaption({ telescope, image, picture, view }, scale) {
   const { ra, dec, fov, target, rotation = 0 } = view;
-  const sourceLine = line('caption-survey', `${WEBB_LABEL} `);
+  const sourceLine = line('caption-survey', `${telescope.label} `);
   const hipsId = document.createElement('code');
-  hipsId.textContent = WEBB_HIPS;
+  hipsId.textContent = telescope.hips;
   sourceLine.append(hipsId);
   // The preset whose field the image lies in, when the field is a preset's (a Custom field is the image's own).
   const fieldLine = target ? line('caption-field', `In the field of ${target.label} · `) : null;
@@ -872,10 +916,27 @@ function renderWebbCaption({ image, view }, scale) {
     fieldLine,
     sourceLine,
     line('caption-coords',
-      `Centre RA ${deg(ra, 6)}°, Dec ${signedDeg(dec, 6)}° (ICRS) · FoV ${fov}° · ${WEBB_SIZE_PX} × ${WEBB_SIZE_PX} px, TAN`),
+      `Centre RA ${deg(ra, 6)}°, Dec ${signedDeg(dec, 6)}° (ICRS) · FoV ${fov}° · ${PICTURE_SIZE_PX} × ${PICTURE_SIZE_PX} px, TAN`),
     line('caption-orient', orientation(rotation, scale)),
-    line('caption-credit', `${WEBB_CREDIT} ${HIPS2FITS_CREDIT}`),
+    pictureCreditLine(telescope, picture),
   ].filter(Boolean));
+}
+
+// "Image weic2219a: NASA, …" with the ID linked to the original's page (ESA/Webb, NOIRLab), which carries
+// the full credit.
+function pictureCreditLine(telescope, picture) {
+  const credit = line('caption-credit', '');
+  const page = telescope.page(picture);
+  if (page) {
+    const link = document.createElement('a');
+    link.href = page;
+    link.rel = 'noopener';
+    link.textContent = picture.image;
+    credit.append('Image ', link, `: ${telescope.credit} The full credit is on its ${telescope.pageName} page. ${HIPS2FITS_CREDIT}`);
+  } else {
+    credit.append(`Image: ${telescope.credit} ${telescope.elsewhere} ${HIPS2FITS_CREDIT}`);
+  }
+  return credit;
 }
 
 function renderCaption({ ra, dec, fov, survey, target, size = IMAGE_SIZE_PX }, scale, note = '') {
