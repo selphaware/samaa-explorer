@@ -164,6 +164,14 @@ each image, cuts it (`tools/rubin_tiles.py`), checks its placement against Gaia 
 across the image, and uploads the tiles only if every spot is within 2″. A failed check uploads nothing and
 says how to correct the CSV. `deploy/publish.py` never deletes anything under `tiles/`.
 
+Not every image is one clean projection: Ocean of Stars bends by up to about 7″ across its width (most likely
+because it is stitched from several sky patches), which no centre, scale and angle can describe. Such an
+image gets a distortion correction measured against Gaia: run the workflow with mode `measure` and the
+image's id (it pairs stars with Gaia over a 9 × 5 grid and keeps the pairs with the run), then fit a
+polynomial with `python tools/rubin_fit_distortion.py pairs-<image>.json --write`. The fit is stored in
+`tools/rubin/distortion.json` with its residuals, goes into `rubin.json`, and is applied by both the page and
+the placement check, which must then pass before the tiles are uploaded.
+
 To add another image: add a row to `tools/rubin/tiled.csv`, run `python tools/build_rubin_data.py`, merge,
 run the workflow, then publish.
 

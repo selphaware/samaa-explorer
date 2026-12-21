@@ -12,6 +12,8 @@ storage.noirlab.edu and asks VizieR for Gaia stars). Needs pyvips (with its bund
        --source ID=PATH   use a local file instead of downloading (tests)
        --catalog ID=CSV   use a local star list (ra,dec per line) instead of asking for Gaia stars (tests)
   python tools/rubin_tiles.py upload OUT                   upload OUT/<tiles>/ to tiles/rubin/<tiles>/ in the bucket
+  python tools/rubin_tiles.py measure OUT ID [COLSxROWS]   download and cut one image, then pair stars with Gaia over
+       a grid of spots (default 9x5) and write OUT/pairs-<image>.json, for tools/rubin_fit_distortion.py
 
 `cut` writes OUT/<tiles>_files/<level>/<col>_<row>.jpg and OUT/report.json, and exits 1 when any image's
 placement check fails (the workflow then uploads nothing). `upload` refuses an image whose check failed, and
@@ -42,6 +44,7 @@ sys.path.insert(0, str(ROOT / 'tools'))
 import rubin_wcs  # noqa: E402
 
 TILED_FILE = Path(os.environ.get('RUBIN_TILED_CSV', ROOT / 'tools' / 'rubin' / 'tiled.csv'))  # tests point elsewhere
+DISTORTION_FILE = Path(os.environ.get('RUBIN_DISTORTION_JSON', ROOT / 'tools' / 'rubin' / 'distortion.json'))
 TILE_SIZE, OVERLAP, QUALITY = 512, 1, 82
 STACK, REGION, PREFIX = 'samaa-selpha', 'eu-west-2', 'tiles/rubin'
 CACHE = 'public, max-age=31536000, immutable'  # a tile never changes: a new cut gets a new folder name
@@ -54,10 +57,19 @@ def rows() -> list[dict]:
     return list(csv.DictReader(TILED_FILE.open(encoding='utf-8')))
 
 
-def wcs_of(row: dict) -> rubin_wcs.ImageWcs:
+def distortion(image: str) -> dict | None:
+    """The fitted distortion correction for an image (tools/rubin/distortion.json), or None."""
+    if not DISTORTION_FILE.exists():
+        return None
+    entry = json.loads(DISTORTION_FILE.read_text(encoding='utf-8')).get(image)
+    return entry['poly'] if entry else None
+
+
+def wcs_of(row: dict, corrected: bool = True) -> rubin_wcs.ImageWcs:
     return rubin_wcs.from_wwt(float(row['wwt_ra']), float(row['wwt_dec']), float(row['wwt_x']), float(row['wwt_y']),
                               float(row['wwt_scale']), float(row['wwt_rotation']),
-                              int(row['copy_width']), int(row['copy_height']))
+                              int(row['copy_width']), int(row['copy_height']),
+                              distortion(row['image']) if corrected else None)
 
 
 # ---- download and cut ----
@@ -153,16 +165,20 @@ def find_stars(rgb, limit: int = 250):
     return list(zip(cx[keep][order][:limit], cy[keep][order][:limit]))
 
 
-def gaia_stars(ra: float, dec: float, side_deg: float) -> list[tuple[float, float]]:
-    """Gaia DR3 stars (G < 19) in a box on the sky: VizieR first, the ESA Gaia archive if VizieR fails."""
+def gaia_stars(ra: float, dec: float, side_deg: float, height_deg: float | None = None,
+               most: int = 5000) -> list[tuple[float, float]]:
+    """Gaia DR3 stars (G < 19) in a box on the sky (side_deg square, or side_deg wide and height_deg tall):
+    VizieR first, the ESA Gaia archive if VizieR fails."""
+    height_deg = height_deg or side_deg
     tries = [
         ('VizieR', 'https://vizier.cds.unistra.fr/viz-bin/asu-tsv?' + urllib.parse.urlencode({
-            '-source': 'I/355/gaiadr3', '-c': f'{ra:.6f} {dec:+.6f}', '-c.bd': f'{side_deg:.5f}',
-            '-out': 'RA_ICRS DE_ICRS', '-out.max': '5000', 'Gmag': '<19'}), '\t'),
+            '-source': 'I/355/gaiadr3', '-c': f'{ra:.6f} {dec:+.6f}', '-c.bd': f'{side_deg:.5f}x{height_deg:.5f}',
+            '-out': 'RA_ICRS DE_ICRS', '-out.max': str(most), 'Gmag': '<19'}), '\t'),
         ('the ESA Gaia archive', 'https://gea.esac.esa.int/tap-server/tap/sync?' + urllib.parse.urlencode({
             'REQUEST': 'doQuery', 'LANG': 'ADQL', 'FORMAT': 'csv',
-            'QUERY': f"SELECT TOP 5000 ra, dec FROM gaiadr3.gaia_source WHERE phot_g_mean_mag < 19 AND "
-                     f"1 = CONTAINS(POINT('ICRS', ra, dec), CIRCLE('ICRS', {ra:.6f}, {dec:.6f}, {side_deg * 0.75:.5f}))"}), ','),
+            'QUERY': f"SELECT TOP {most} ra, dec FROM gaiadr3.gaia_source WHERE phot_g_mean_mag < 19 AND "
+                     f"1 = CONTAINS(POINT('ICRS', ra, dec), CIRCLE('ICRS', {ra:.6f}, {dec:.6f}, "
+                     f"{math.hypot(side_deg, height_deg) / 2:.5f}))"}), ','),
     ]
     errors = []
     for name, url, sep in tries:
@@ -184,12 +200,15 @@ def gaia_stars(ra: float, dec: float, side_deg: float) -> list[tuple[float, floa
                 break
             except Exception as err:  # noqa: BLE001  (any network failure: retry, then the next service)
                 errors.append(f'{name}: {err}')
+                if getattr(err, 'code', None) == 404:
+                    break  # the service is down (CDS answers 404 when it is): go straight to the next one
                 time.sleep(5 * (attempt + 1))
     raise RuntimeError('no Gaia stars: ' + '; '.join(errors))
 
 
-def offsets(found_sky, catalogue, ra0, dec0):
-    """Median offset (east, north, arcsec) from detected to catalogue positions, and the number of pairs."""
+def offsets(found_sky, catalogue, ra0, dec0, with_pairs=False):
+    """Median offset (east, north, arcsec) from detected to catalogue positions, and the number of pairs
+    (with with_pairs, also the pairs themselves as (detected index, catalogue index))."""
     import numpy as np
     from scipy.spatial import cKDTree
 
@@ -202,28 +221,32 @@ def offsets(found_sky, catalogue, ra0, dec0):
         return np.degrees(np.column_stack([xi, eta])) * 3600
 
     if not found_sky or not catalogue:
-        return None, 0
+        return (None, 0, []) if with_pairs else (None, 0)
     p, q = plane(found_sky), plane(catalogue)
     tree = cKDTree(q)
-    candidates = [q[near] - p[i] for i, near in enumerate(tree.query_ball_point(p, SEARCH)) if near]
+    nearby = [(i, np.array(near)) for i, near in enumerate(tree.query_ball_point(p, SEARCH)) if near]
+    candidates = [q[near] - p[i] for i, near in nearby]
     if not candidates:
-        return None, 0
+        return (None, 0, []) if with_pairs else (None, 0)
     every = np.concatenate(candidates)
     h, ex, ey = np.histogram2d(every[:, 0], every[:, 1], bins=int(2 * SEARCH / 1.0), range=[[-SEARCH, SEARCH]] * 2)
     i, j = np.unravel_index(np.argmax(h), h.shape)
     best = np.array([(ex[i] + ex[i + 1]) / 2, (ey[j] + ey[j + 1]) / 2])
     pairs = np.empty((0, 2))
+    matched = []
     for radius in (2.5, PAIR_RADIUS):
         # one pair per detected star: its catalogue star nearest the common offset
-        chosen = []
-        for c in candidates:
+        chosen, matched = [], []
+        for (i, near), c in zip(nearby, candidates):
             k = np.argmin(np.hypot(*(c - best).T))
             if math.hypot(*(c[k] - best)) < radius:
                 chosen.append(c[k])
+                matched.append((int(i), int(near[k])))
         if chosen:
             pairs = np.array(chosen)
             best = np.median(pairs, axis=0)
-    return (float(best[0]), float(best[1])), int(len(pairs))
+    result = (float(best[0]), float(best[1])), int(len(pairs))
+    return (*result, matched) if with_pairs else result
 
 
 def check_placement(row: dict, out: Path, catalogue_file: Path | None) -> dict:
@@ -315,6 +338,89 @@ def cmd_cut(args: list[str]) -> int:
     return 0 if ok else 1
 
 
+def cmd_measure(args: list[str]) -> int:
+    """Pairs of (detected pixel, Gaia position) over a grid of spots across one image, measured with the
+    uncorrected astrometry, for fitting a distortion correction. A spot's search reaches SEARCH arcseconds,
+    and its pairs share one offset there (the correction changes little across a spot)."""
+    sources = parse_pairs(args, '--source')
+    catalogues = parse_pairs(args, '--catalog')
+    out, image_id = Path(args[0]), args[1]
+    cols, rows_ = (int(v) for v in (args[2] if len(args) > 2 else '9x5').split('x'))
+    row = next((r for r in rows() if r['id'] == image_id), None)
+    if row is None:
+        raise SystemExit(f'unknown image id {image_id!r}')
+    out.mkdir(parents=True, exist_ok=True)
+    source = sources.get(image_id)
+    downloaded = None
+    if source is None:
+        downloaded = out / f'{row["image"]}-source{Path(urllib.parse.urlparse(row["url"]).path).suffix}'
+        download(row['url'], downloaded)
+        source = downloaded
+    shutil.rmtree(out / f'{row["tiles"]}_files', ignore_errors=True)
+    print(f'{row["image"]} ({row["name"]}): measuring over {cols} x {rows_} spots', flush=True)
+    cut(row, source, out)
+    if downloaded:
+        downloaded.unlink()
+    w = wcs_of(row, corrected=False)
+    cw, ch = int(row['copy_width']), int(row['copy_height'])
+    spot = min(SPOT_PX, cw // cols, ch // rows_)
+    local = None
+    if image_id in catalogues:
+        local = [tuple(map(float, line.split(',')[:2])) for line in catalogues[image_id].read_text().splitlines() if line.strip()]
+    pairs = []
+    group_ok = local is None  # ask Gaia for three spots at a time until such a request fails, then spot by spot
+    cache = {}
+
+    def catalogue_for(i: int, j: int, ra0: float, dec0: float):
+        nonlocal group_ok
+        if local is not None:
+            return local
+        key = (i // 3, j)
+        if group_ok and key not in cache:
+            first, last = (i // 3) * 3, min(cols, (i // 3 + 1) * 3)
+            bra, bdec = rubin_wcs.pixel_to_sky(w, (first + last) / 2 * cw / cols, (j + 0.5) * ch / rows_)
+            try:
+                found = gaia_stars(bra, bdec, (last - first) * cw / cols * w.scale * 1.15, spot * w.scale * 1.6, most=30000)
+            except RuntimeError as err:
+                group_ok = False
+                print(f'  spots {first}-{last - 1}, row {j}: request failed ({err}); asking spot by spot from now on', flush=True)
+            else:
+                if len(found) >= 30000:  # a request answers at most about 32,000 stars: never use a cut-off answer
+                    raise SystemExit(f'the Gaia request for spots {first}-{last - 1}, row {j} was cut off at {len(found)} stars')
+                cache[key] = found
+                print(f'  spots {first}-{last - 1}, row {j}: {len(found)} Gaia stars', flush=True)
+        if key in cache:
+            return cache[key]
+        return gaia_stars(ra0, dec0, spot * w.scale * 1.5)
+
+    for j in range(rows_):
+        for i in range(cols):
+            x0 = int((i + 0.5) * cw / cols - spot / 2)
+            y0 = int((j + 0.5) * ch / rows_ - spot / 2)
+            stars = find_stars(read_region(out, row, x0, y0, spot, spot), limit=400)
+            pix = [(x0 + x + 0.5, y0 + y + 0.5) for x, y in stars]
+            sky = [rubin_wcs.pixel_to_sky(w, x, y) for x, y in pix]
+            ra0, dec0 = rubin_wcs.pixel_to_sky(w, x0 + spot / 2, y0 + spot / 2)
+            catalogue = catalogue_for(i, j, ra0, dec0)
+            off, n, matched = offsets(sky, catalogue, ra0, dec0, with_pairs=True)
+            pairs.extend({'x': round(pix[a][0], 3), 'y': round(pix[a][1], 3),
+                          'ra': catalogue[b][0], 'dec': catalogue[b][1]} for a, b in matched)
+            shown = '-' if off is None else f'{off[0]:+.2f}" E {off[1]:+.2f}" N'
+            print(f'  spot {i},{j}: {len(stars):3d} stars, {n:3d} pairs, offset {shown}', flush=True)
+    doc = {'image': row['image'], 'id': image_id, 'copy': [cw, ch], 'measured': time.strftime('%Y-%m-%d'),
+           'catalogue': 'local file' if local is not None else 'Gaia DR3 (G < 19)', 'grid': [cols, rows_],
+           'spot_px': spot, 'pairs': pairs}
+    (out / f'pairs-{row["image"]}.json').write_text(json.dumps(doc))
+    print(f'  {len(pairs)} pairs written to pairs-{row["image"]}.json', flush=True)
+    if os.environ.get('GITHUB_ACTIONS'):
+        # The run's artifacts may not be reachable from where the fit is done; the log always is.
+        print(f'PAIRS-BEGIN {json.dumps({k: v for k, v in doc.items() if k != "pairs"})}')
+        for q in pairs:
+            print(f'{q["x"]:.3f} {q["y"]:.3f} {q["ra"]:.8f} {q["dec"]:.8f}')
+        print('PAIRS-END', flush=True)
+    return 0
+
+
 def aws(*args: str, capture: bool = False) -> str:
     done = subprocess.run(['aws', *args], check=True, text=True, capture_output=capture)
     return done.stdout if capture else ''
@@ -344,10 +450,11 @@ def cmd_upload(args: list[str]) -> int:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) < 3 or argv[1] not in ('cut', 'upload'):
+    commands = {'cut': cmd_cut, 'upload': cmd_upload, 'measure': cmd_measure}
+    if len(argv) < 3 or argv[1] not in commands:
         print(__doc__)
         return 2
-    return (cmd_cut if argv[1] == 'cut' else cmd_upload)(argv[2:])
+    return commands[argv[1]](argv[2:])
 
 
 if __name__ == '__main__':

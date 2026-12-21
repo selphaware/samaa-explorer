@@ -10,7 +10,9 @@
 //
 // The image's astrometry (`wcs`) is the arithmetic of tools/rubin_wcs.py: pixels from the top-left corner of the
 // tiled copy, a reference pixel (x, y) at sky position (ra, dec), `scale` degrees per pixel, north turned
-// `north_left` degrees anticlockwise from up; gnomonic and not mirrored.
+// `north_left` degrees anticlockwise from up; gnomonic and not mirrored. An image that is not one clean
+// projection also carries `poly`, a distortion correction measured against Gaia stars: pixel (x, y) shows the
+// sky at the projection of (x + dx, y + dy), dx and dy being polynomials of u = (x - cx) / sx, v = (y - cy) / sy.
 
 import { fetchFromService } from './services/http.js';
 import { toPixel } from './webb.js';
@@ -18,9 +20,28 @@ import { toPixel } from './webb.js';
 const DEG = Math.PI / 180;
 const TILE_SERVICE = 'The image tiles on samaa.selpha.com';
 const MAX_TILES = 64; // a frame the page can ask for needs at most about 30
+const TERMS = [[0, 0], [1, 0], [0, 1], [2, 0], [1, 1], [0, 2], [3, 0], [2, 1], [1, 2], [0, 3]]; // u^i v^j, as rubin_wcs.py
+
+/** The distortion correction [dx, dy] in pixels at pixel (x, y); [0, 0] without one. */
+export function delta(poly, x, y) {
+  if (!poly) return [0, 0];
+  const u = (x - poly.cx) / poly.sx;
+  const v = (y - poly.cy) / poly.sy;
+  let dx = 0;
+  let dy = 0;
+  TERMS.forEach(([i, j], k) => {
+    const t = u ** i * v ** j;
+    if (k < poly.dx.length) dx += poly.dx[k] * t;
+    if (k < poly.dy.length) dy += poly.dy[k] * t;
+  });
+  return [dx, dy];
+}
 
 /** Sky position [ra, dec] of a pixel (x, y) of the tiled copy. */
-export function pixelToSky(wcs, x, y) {
+export function pixelToSky(wcs, px, py) {
+  const [ddx, ddy] = delta(wcs.poly, px, py);
+  const x = px + ddx;
+  const y = py + ddy;
   const c = Math.cos(wcs.north_left * DEG);
   const s = Math.sin(wcs.north_left * DEG);
   const u = (x - wcs.x) * wcs.scale;
@@ -49,7 +70,18 @@ export function skyToPixel(wcs, ra, dec) {
   const eta = ((Math.cos(d0) * Math.sin(d) - Math.sin(d0) * Math.cos(d) * Math.cos(a - a0)) / cosc) / DEG;
   const c = Math.cos(wcs.north_left * DEG);
   const s = Math.sin(wcs.north_left * DEG);
-  return [wcs.x + (-c * xi - s * eta) / wcs.scale, wcs.y - (-s * xi + c * eta) / wcs.scale];
+  const qx = wcs.x + (-c * xi - s * eta) / wcs.scale;
+  const qy = wcs.y - (-s * xi + c * eta) / wcs.scale;
+  if (!wcs.poly) return [qx, qy];
+  // Solve (x, y) + delta(x, y) = (qx, qy): the correction changes slowly, so this converges fast.
+  let x = qx;
+  let y = qy;
+  for (let i = 0; i < 12; i += 1) {
+    const [dx, dy] = delta(wcs.poly, x, y);
+    x = qx - dx;
+    y = qy - dy;
+  }
+  return [x, y];
 }
 
 // The sky position of a pixel of the cutout (the inverse of webb.js's toPixel).

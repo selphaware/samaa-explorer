@@ -11,6 +11,11 @@ name: Cut Rubin images into tiles
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: "cut: make, check and upload tiles. measure: pair stars with Gaia across one image (its id in 'only') to fit a distortion correction; uploads nothing"
+        type: choice
+        options: [cut, measure]
+        default: cut
       only:
         description: Image ids from tools/rubin/tiled.csv, separated by spaces (empty = all of them)
         type: string
@@ -45,24 +50,38 @@ jobs:
         run: python -m pip install "pyvips[binary]==3.2.0" pyvips-binary==8.18.8 numpy==2.5.5 scipy==1.18.1
 
       - name: Cut the tiles and check where each image falls
+        if: inputs.mode != 'measure'
         env:
           ONLY: ${{ inputs.only }}
         run: |
           set -f  # the ids are words, never patterns
           python tools/rubin_tiles.py cut "$RUNNER_TEMP/tiles" $ONLY
 
-      - name: Keep the placement report
+      # Measuring needs no AWS access: it only reads NOIRLab and VizieR, and keeps the star pairs with the run.
+      - name: Measure one image against Gaia across a grid
+        if: inputs.mode == 'measure'
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          set -f
+          python tools/rubin_tiles.py measure "$RUNNER_TEMP/tiles" $ONLY
+          set +f
+          for pairs in "$RUNNER_TEMP"/tiles/pairs-*.json; do python tools/rubin_fit_distortion.py "$pairs"; done
+
+      - name: Keep the placement report and measured pairs
         if: always()
         uses: actions/upload-artifact@v5
         with:
           name: rubin-tiles-report
-          path: ${{ runner.temp }}/tiles/report.json
+          path: |
+            ${{ runner.temp }}/tiles/report.json
+            ${{ runner.temp }}/tiles/pairs-*.json
           if-no-files-found: ignore
 
       # The role's ARN is a repository secret, masked in the log, so the AWS account id stays out of it
       # (see publish.yml). The upload step also masks the bucket name, which contains that id.
       - name: Sign in to AWS as the deploy-only role
-        if: inputs.upload && env.HAVE_ROLE == 'true'
+        if: inputs.mode != 'measure' && inputs.upload && env.HAVE_ROLE == 'true'
         uses: aws-actions/configure-aws-credentials@v5
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
@@ -70,5 +89,5 @@ jobs:
           mask-aws-account-id: true
 
       - name: Upload the tiles
-        if: inputs.upload && env.HAVE_ROLE == 'true'
+        if: inputs.mode != 'measure' && inputs.upload && env.HAVE_ROLE == 'true'
         run: python tools/rubin_tiles.py upload "$RUNNER_TEMP/tiles"
