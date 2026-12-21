@@ -72,10 +72,12 @@ every lookup.
 
 ## The sky map
 
-The image panel opens on a **Sky map** tab (`app/js/skymap.js`); on wide screens (1400 px and up)
-the map has its own column instead, beside the picture. The SIMBAD table sits below them at every
-width, so the plates can be as large as the window's height allows, and the survey cutout is fetched
-at the size the picture is shown (800 to 1600 px). The map is the celestial sphere drawn on a
+The image panel opens on a **Sky map** tab (`app/js/skymap.js`). From 1100 px wide the map's
+controls (FoV, **Explore this field**, the Webb list) and the picture's caption sit in a panel to the
+right, level with the pictures, so nothing needs scrolling to reach; from 1700 px the map also has its
+own column beside the picture. The SIMBAD table sits below them at every width, so the plates can be
+as large as the window's height allows, and the survey cutout is fetched at the size the picture is
+shown (800 to 1600 px). The map is the celestial sphere drawn on a
 canvas as seen from inside, north up and east left like the cutouts, with Hipparcos stars to
 magnitude 6, the IAU constellation figures, the Milky Way and every preset as an atlas symbol.
 The centre is always the target and a gold frame outlines the exact field a cutout of the current
