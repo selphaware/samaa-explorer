@@ -10,7 +10,10 @@ import {
   loadWebb, imagesInField, webbFrame, clearSurround, squaredFrame, WEBB_HIPS, WEBB_LABEL, WEBB_CREDIT, WEBB_SIZE_PX,
 } from './webb.js';
 
-const IMAGE_SIZE_PX = 800;
+const IMAGE_SIZE_PX = 800; // survey cutouts: at least this, more when the picture is shown larger
+const IMAGE_SIZE_MAX_PX = 1600;
+// Very wide screens show the sky map, the picture and the table side by side (CSS: the same query).
+const SIDE_BY_SIDE = window.matchMedia('(min-width: 2200px) and (min-height: 760px)');
 const TABLE_LIMIT = 200;
 const CENSUS_INLINE = 8; // census groups shown before the "+ k more types" tail
 const SIMBAD_OBJECT_PAGE = 'https://simbad.cds.unistra.fr/simbad/sim-id?Ident=';
@@ -50,6 +53,13 @@ const ui = {
   scaleLabel: $('#scale-label'),
   compass: $('#sky-overlay .compass'),
   marksToggle: $('#marks-toggle'),
+  mapPanel: $('#map-panel'),
+  mapFigure: $('#map-figure'),
+  mapFrame: $('#map-frame'),
+  imageFigure: $('#image-panel .image-figure'),
+  imageFrame: $('#image-panel .image-frame'),
+  skymapBox: $('#skymap'),
+  skymapTools: $('#skymap-tools'),
   marksToggleLabel: $('#marks-toggle-label'),
   caption: $('#image-caption'),
   imageError: $('#image-error'),
@@ -132,6 +142,8 @@ ui.marksToggle.addEventListener('click', () => {
 });
 setMarks(readStored(STORAGE_MARKS) !== 'off');
 setView(skymap ? 'map' : 'image');
+placeMap();
+SIDE_BY_SIDE.addEventListener('change', placeMap);
 
 start();
 
@@ -462,10 +474,45 @@ function startSkyMap() {
 
 // Which view the image panel shows: 'map' (pick a field) or 'image' (the cutout and its caption).
 function setView(mode) {
-  ui.imagePanel.dataset.view = mode;
-  ui.viewMap.setAttribute('aria-pressed', String(mode === 'map'));
-  ui.viewImage.setAttribute('aria-pressed', String(mode === 'image'));
-  skymap?.setActive(mode === 'map');
+  const sideBySide = ui.mapPanel.dataset.placed === 'true';
+  const view = sideBySide ? 'image' : mode;
+  ui.imagePanel.dataset.view = view;
+  ui.viewMap.setAttribute('aria-pressed', String(view === 'map'));
+  ui.viewImage.setAttribute('aria-pressed', String(view === 'image'));
+  skymap?.setActive(sideBySide || view === 'map');
+}
+
+// On very wide screens the sky map gets its own column beside the picture, so choosing a field and
+// seeing it need no switching; elsewhere it shares the picture's frame, behind the Sky map / Image tabs.
+// The map's elements move between the two places; nothing is rebuilt.
+function placeMap() {
+  const sideBySide = Boolean(skymap) && SIDE_BY_SIDE.matches;
+  const placed = ui.mapPanel.dataset.placed === 'true';
+  if (sideBySide === placed) return;
+  if (sideBySide) {
+    const wasMap = ui.imagePanel.dataset.view === 'map';
+    ui.mapFrame.append(ui.skymapBox);
+    ui.mapFigure.append(ui.skymapTools);
+    ui.mapPanel.hidden = false;
+    ui.mapPanel.dataset.placed = 'true';
+    document.body.dataset.layout = 'side-by-side';
+    setView('image');
+    if (wasMap) ui.skymapBox.querySelector('canvas')?.focus({ preventScroll: true });
+  } else {
+    ui.imageFrame.append(ui.skymapBox);
+    ui.imageFigure.insertBefore(ui.skymapTools, ui.caption);
+    ui.mapPanel.hidden = true;
+    delete ui.mapPanel.dataset.placed;
+    delete document.body.dataset.layout;
+    setView(shown ? 'image' : 'map');
+  }
+}
+
+// Survey cutouts are fetched at the size the picture is shown (CSS pixels), between 800 and 1600, so
+// the larger plates of wide screens are not an 800-pixel cutout stretched.
+function surveySize() {
+  const shownPx = ui.imageFrame.getBoundingClientRect().width;
+  return Math.min(IMAGE_SIZE_MAX_PX, Math.max(IMAGE_SIZE_PX, Math.ceil(shownPx / 100) * 100));
 }
 
 // Form → map (and the Webb list and hint). Moves the map only when all three values are valid; never
@@ -534,8 +581,10 @@ async function showImages(view) {
 async function loadSurvey(state) {
   const source = state.sources.survey;
   const { ra, dec, fov, survey } = source.view;
+  const size = surveySize();
+  source.size = size;
   try {
-    const blob = await fetchCutout({ hips: survey.id, ra, dec, fov, width: IMAGE_SIZE_PX, height: IMAGE_SIZE_PX });
+    const blob = await fetchCutout({ hips: survey.id, ra, dec, fov, width: size, height: size });
     source.url = keepUrl(blob);
     source.status = 'ok';
   } catch (err) {
@@ -633,7 +682,7 @@ function showSource(kind) {
     const scale = scaleFor(view.fov);
     showOverlay(scale, view.rotation ?? 0);
     if (kind === 'webb') renderWebbCaption(source, scale);
-    else renderCaption(view, scale, state.note);
+    else renderCaption({ ...view, size: source.size }, scale, state.note);
   }, (err) => {
     if (shown !== state || state.active !== kind) return;
     clearImage();
@@ -744,7 +793,7 @@ function renderWebbCaption({ image, view }, scale) {
   ].filter(Boolean));
 }
 
-function renderCaption({ ra, dec, fov, survey, target }, scale, note = '') {
+function renderCaption({ ra, dec, fov, survey, target, size = IMAGE_SIZE_PX }, scale, note = '') {
   const targetLine = line('caption-target', target ? `${target.label} · ` : 'Custom position');
   if (target) {
     const mainId = document.createElement('code');
@@ -760,7 +809,7 @@ function renderCaption({ ra, dec, fov, survey, target }, scale, note = '') {
     targetLine,
     surveyLine,
     line('caption-coords',
-      `Centre RA ${deg(ra, 6)}°, Dec ${signedDeg(dec, 6)}° (ICRS) · FoV ${fov}° · ${IMAGE_SIZE_PX} × ${IMAGE_SIZE_PX} px, TAN`),
+      `Centre RA ${deg(ra, 6)}°, Dec ${signedDeg(dec, 6)}° (ICRS) · FoV ${fov}° · ${size} × ${size} px, TAN`),
     line('caption-orient', `North is up, east is left. The scale bar is ${scale.label} long.`),
     line('caption-credit', HIPS2FITS_CREDIT),
   );

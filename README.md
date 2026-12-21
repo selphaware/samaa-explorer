@@ -72,7 +72,9 @@ every lookup.
 
 ## The sky map
 
-The image panel opens on a **Sky map** tab (`app/js/skymap.js`): the celestial sphere drawn on a
+The image panel opens on a **Sky map** tab (`app/js/skymap.js`); on very wide screens (2200 px and
+up) the map has its own column instead, beside the picture and the table, and the survey cutout is
+fetched at the size the picture is shown (800 to 1600 px). The map is the celestial sphere drawn on a
 canvas as seen from inside, north up and east left like the cutouts, with Hipparcos stars to
 magnitude 6, the IAU constellation figures, the Milky Way and every preset as an atlas symbol.
 The centre is always the target and a gold frame outlines the exact field a cutout of the current
@@ -102,7 +104,9 @@ is requested as PNG (some images carry transparency that the JPEG output flatten
 its flat no-data surround is made transparent in the browser. hips2fits always draws north up,
 while most Webb pictures sit turned on the sky, so the page measures the picture's tilt from its
 straight edges and fetches it once more with hips2fits's `rotation_angle`, turned square and framed
-on the picture; the north and east arrows turn with it and the caption says by how much. If a Webb
+on the picture (`app/js/straighten.js`). Where CDS has stacked several copies of a target at
+different angles, the seams where the top picture lies over the others decide, so the picture on
+top is the one squared; the north and east arrows turn with it and the caption says by how much. If a Webb
 cutout comes back with no picture in it, the page shows the survey image and says so, without an
 error. The link in the URL still records the field and the survey, as before.
 

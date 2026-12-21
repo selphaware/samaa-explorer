@@ -1176,6 +1176,62 @@ input[aria-invalid="true"] {
   }
 }
 
+/* ---- wide screens: the page spreads out and the picture grows to the window's height ---- */
+
+.side-title,
+.map-panel {
+  display: none;
+}
+
+@media (min-width: 1700px) {
+  .page {
+    max-width: none;
+    padding: 0 40px;
+  }
+
+  .workspace {
+    --plate: clamp(800px, calc(100vh - 400px), 1100px);
+    grid-template-columns: minmax(0, var(--plate)) minmax(560px, 1fr);
+    gap: 36px;
+  }
+
+  .image-figure {
+    max-width: none;
+  }
+}
+
+/* Very wide: the sky map gets its own column, so a field can be chosen and seen without switching.
+   Map, picture and table side by side; the two plates are as large as the window's height allows. */
+@media (min-width: 2200px) and (min-height: 760px) {
+  .workspace {
+    --plate: min(calc((100% - 2 * 36px - 640px) / 2), calc(100vh - 400px));
+    grid-template-columns: var(--plate) var(--plate) minmax(640px, 1fr);
+  }
+
+  .map-panel:not([hidden]) {
+    display: flex;
+  }
+
+  [data-layout="side-by-side"] .view-switch {
+    display: none;
+  }
+
+  [data-layout="side-by-side"] .side-title {
+    display: inline;
+  }
+
+  /* The map has no graduated margin, and starts level with the picture below its switch row. */
+  .map-frame {
+    background-image: none;
+  }
+
+  .map-panel .image-figure::before {
+    content: "";
+    display: block;
+    height: 42px;
+  }
+}
+
 /* ---- phones: one column, thumb-sized controls, the table trimmed to what fits ---- */
 
 @media (max-width: 699px) {
