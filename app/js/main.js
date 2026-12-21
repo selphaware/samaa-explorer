@@ -12,8 +12,8 @@ import {
 
 const IMAGE_SIZE_PX = 800; // survey cutouts: at least this, more when the picture is shown larger
 const IMAGE_SIZE_MAX_PX = 1600;
-// Very wide screens show the sky map, the picture and the table side by side (CSS: the same query).
-const SIDE_BY_SIDE = window.matchMedia('(min-width: 2200px) and (min-height: 760px)');
+// Wide screens show the sky map and the picture side by side, the table below (CSS: the same query).
+const SIDE_BY_SIDE = window.matchMedia('(min-width: 1400px) and (min-height: 600px)');
 const TABLE_LIMIT = 200;
 const CENSUS_INLINE = 8; // census groups shown before the "+ k more types" tail
 const SIMBAD_OBJECT_PAGE = 'https://simbad.cds.unistra.fr/simbad/sim-id?Ident=';
@@ -516,7 +516,7 @@ function setView(mode) {
   skymap?.setActive(sideBySide || view === 'map');
 }
 
-// On very wide screens the sky map gets its own column beside the picture, so choosing a field and
+// On wide screens the sky map gets its own column beside the picture, so choosing a field and
 // seeing it need no switching; elsewhere it shares the picture's frame, behind the Sky map / Image tabs.
 // The map's elements move between the two places; nothing is rebuilt.
 function placeMap() {
