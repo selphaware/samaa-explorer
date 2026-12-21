@@ -404,9 +404,11 @@ input[aria-invalid="true"] {
 
 /* ---- image: a survey plate in its holder ---- */
 
+/* The SIMBAD table sits below the pictures at every width, so the plate can be as large as the window's
+   height allows once the controls above it have scrolled away. */
 .image-figure {
   margin: 0;
-  max-width: 800px;
+  max-width: min(1000px, max(420px, calc(100vh - 140px)));
 }
 
 /* The margin around the plate is graduated in tenths (long ticks) and fiftieths (short ticks) of the
@@ -1172,20 +1174,6 @@ input[aria-invalid="true"] {
 
 /* ---- layout: two columns from ~900 px, image left, table filling the rest ---- */
 
-@media (min-width: 900px) {
-  .workspace {
-    grid-template-columns: minmax(0, 800px) minmax(clamp(400px, 44%, 600px), 1fr);
-  }
-
-  /* The image column sets the row height; the table scrolls inside it. */
-  .table-panel {
-    contain: size;
-  }
-
-  .table-scroll {
-    max-height: none;
-  }
-}
 
 /* ---- full view: the picture alone on near-black, as large as the window (or screen) allows ---- */
 
@@ -1271,36 +1259,34 @@ input[aria-invalid="true"] {
   stroke-linecap: round;
 }
 
-/* ---- wide screens: the page spreads out and the picture grows to the window's height ---- */
+/* ---- wide screens: the sky map and the picture side by side, the SIMBAD table below them ---- */
 
 .side-title,
 .map-panel {
   display: none;
 }
 
-@media (min-width: 1700px) {
+/* From 1400 px the map gets its own column beside the picture, so a field can be chosen and seen
+   without switching. The two plates are as large as the window's height allows; the page is as wide as
+   they are, so the header lines up with them. */
+@media (min-width: 1400px) and (min-height: 600px) {
   .page {
-    max-width: none;
+    --plate: calc(100vh - 140px);
+    max-width: calc(2 * var(--plate) + 36px + 80px);
     padding: 0 40px;
   }
 
   .workspace {
-    --plate: clamp(800px, calc(100vh - 400px), 1100px);
-    grid-template-columns: minmax(0, var(--plate)) minmax(560px, 1fr);
-    gap: 36px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 28px 36px;
+  }
+
+  .table-panel {
+    grid-column: 1 / -1;
   }
 
   .image-figure {
     max-width: none;
-  }
-}
-
-/* Very wide: the sky map gets its own column, so a field can be chosen and seen without switching.
-   Map, picture and table side by side; the two plates are as large as the window's height allows. */
-@media (min-width: 2200px) and (min-height: 760px) {
-  .workspace {
-    --plate: min(calc((100% - 2 * 36px - 640px) / 2), calc(100vh - 400px));
-    grid-template-columns: var(--plate) var(--plate) minmax(640px, 1fr);
   }
 
   .map-panel:not([hidden]) {
