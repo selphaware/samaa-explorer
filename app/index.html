@@ -69,13 +69,14 @@
     </form>
 
     <main class="workspace">
-      <!-- From 1700 px wide: the sky map moves here, beside the picture (see placeLayout in main.js). -->
+      <!-- From 1100 px wide: the sky map moves here, beside the picture, with its controls above it (see placeLayout in main.js). -->
       <section id="map-panel" class="panel map-panel" aria-labelledby="map-heading" hidden>
         <div class="panel-head">
           <h2 id="map-heading" class="panel-title">Sky map</h2>
         </div>
         <figure id="map-figure" class="image-figure">
           <div id="map-frame" class="image-frame map-frame"></div>
+          <div id="map-notes" class="map-notes"></div>
         </figure>
       </section>
       <section id="image-panel" class="panel image-panel" aria-labelledby="image-heading" data-view="map">
@@ -170,10 +171,6 @@
           <div id="image-caption" class="caption"></div>
         </figure>
       </section>
-
-      <!-- From 1100 px wide: the map's controls and the picture's caption move here, beside the pictures,
-           so Explore this field is in reach without scrolling (see placeLayout in main.js). -->
-      <aside id="side-panel" class="side-panel" aria-label="Field controls and picture details" hidden></aside>
 
       <section id="table-panel" class="panel table-panel" aria-labelledby="table-heading">
         <div class="panel-head">
