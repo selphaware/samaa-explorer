@@ -53,6 +53,13 @@ const ui = {
   scaleLabel: $('#scale-label'),
   compass: $('#sky-overlay .compass'),
   marksToggle: $('#marks-toggle'),
+  fullOpen: $('#full-view-open'),
+  fullView: $('#full-view'),
+  fullStage: $('#full-stage'),
+  fullImage: $('#full-image'),
+  fullTitle: $('#full-title'),
+  fullCredit: $('#full-credit'),
+  fullClose: $('#full-view-close'),
   mapPanel: $('#map-panel'),
   mapFigure: $('#map-figure'),
   mapFrame: $('#map-frame'),
@@ -141,6 +148,33 @@ ui.marksToggle.addEventListener('click', () => {
   store(STORAGE_MARKS, show ? 'on' : 'off');
 });
 setMarks(readStored(STORAGE_MARKS) !== 'off');
+ui.fullOpen.addEventListener('click', openFullView);
+ui.image.addEventListener('click', openFullView);
+ui.fullClose.addEventListener('click', () => ui.fullView.close());
+// A click beside the picture (on the dark surround, not the picture or its caption) closes the view.
+ui.fullView.addEventListener('click', (event) => {
+  const beside = event.target === ui.fullView || event.target === ui.fullStage;
+  if (beside || (event.target === ui.fullImage && !onPicture(ui.fullImage, event))) ui.fullView.close();
+});
+ui.fullView.addEventListener('close', () => {
+  if (document.fullscreenElement === ui.fullStage) document.exitFullscreen?.().catch(() => {});
+  ui.fullImage.removeAttribute('src');
+  requestAnimationFrame(returnFocus);
+});
+// Leaving the browser's full screen (Esc) leaves the full view too, so one Esc is enough.
+document.addEventListener('fullscreenchange', () => {
+  if (document.fullscreenElement) return;
+  if (ui.fullView.open && ui.fullView.dataset.screen === 'full') ui.fullView.close();
+  else if (!ui.fullView.open) returnFocus();
+});
+
+// After the full view closes, focus goes back to its button, not left in the closed view or on the page
+// (leaving the screen's full screen drops it there).
+function returnFocus() {
+  const at = document.activeElement;
+  if (ui.fullView.open || ui.fullOpen.disabled) return;
+  if (!at || at === document.body || ui.fullView.contains(at)) ui.fullOpen.focus({ preventScroll: true });
+}
 setView(skymap ? 'map' : 'image');
 placeMap();
 SIDE_BY_SIDE.addEventListener('change', placeMap);
@@ -679,6 +713,7 @@ function showSource(kind) {
   displayImage(source.url, kind === 'webb' ? webbAltText(source) : altText(view)).then(() => {
     if (shown !== state || state.active !== kind) return;
     setImageStatus('');
+    ui.fullOpen.disabled = false;
     const scale = scaleFor(view.fov);
     showOverlay(scale, view.rotation ?? 0);
     if (kind === 'webb') renderWebbCaption(source, scale);
@@ -719,6 +754,36 @@ function clearImage() {
   img.hidden = true;
   img.removeAttribute('src');
   ui.overlay.hidden = true;
+  ui.fullOpen.disabled = true;
+}
+
+// ---- full view: the picture shown, alone, filling the window (and the screen where the browser allows) ----
+
+function openFullView() {
+  if (ui.image.hidden || !ui.image.getAttribute('src') || ui.fullView.open) return;
+  ui.fullImage.src = ui.image.src;
+  ui.fullImage.alt = ui.image.alt;
+  ui.fullTitle.textContent = ui.caption.querySelector('.caption-target')?.textContent ?? '';
+  ui.fullCredit.textContent = ui.caption.querySelector('.caption-credit')?.textContent ?? '';
+  ui.fullView.showModal();
+  delete ui.fullView.dataset.screen;
+  // Real full screen where the browser offers it for an element (not on iPhone); the window otherwise.
+  // Browsers refuse full screen for a <dialog> itself, so the stage inside it goes full screen.
+  ui.fullStage.requestFullscreen?.().then(() => {
+    if (ui.fullView.open) ui.fullView.dataset.screen = 'full';
+    else document.exitFullscreen?.().catch(() => {});
+  }, () => {});
+}
+
+// Whether a click falls on the picture itself, not on the letterbox around it (object-fit: contain).
+function onPicture(img, event) {
+  const box = img.getBoundingClientRect();
+  const scale = Math.min(box.width / (img.naturalWidth || 1), box.height / (img.naturalHeight || 1));
+  const w = img.naturalWidth * scale;
+  const h = img.naturalHeight * scale;
+  const x = event.clientX - box.left - (box.width - w) / 2;
+  const y = event.clientY - box.top - (box.height - h) / 2;
+  return x >= 0 && y >= 0 && x <= w && y <= h;
 }
 
 function setImageStatus(text) {
