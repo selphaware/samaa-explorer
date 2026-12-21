@@ -12,11 +12,10 @@ import {
 
 const IMAGE_SIZE_PX = 800; // survey cutouts: at least this, more when the picture is shown larger
 const IMAGE_SIZE_MAX_PX = 1600;
-// Layout (CSS uses the same queries). From 1100 px the map's controls and the picture's caption sit in a
-// panel to the right of the pictures; from 1700 px the sky map also gets its own column beside the
-// picture. The SIMBAD table is below them at every width.
-const SIDE_PANEL = window.matchMedia('(min-width: 1100px) and (min-height: 600px)');
-const SIDE_BY_SIDE = window.matchMedia('(min-width: 1700px) and (min-height: 600px)');
+// Layout (CSS uses the same query). From 1100 px the sky map and the picture sit in one row, the map's
+// controls (Explore this field) above the map; narrower, they share one frame behind tabs. The SIMBAD
+// table is below them at every width.
+const SIDE_BY_SIDE = window.matchMedia('(min-width: 1100px) and (min-height: 600px)');
 const TABLE_LIMIT = 200;
 const CENSUS_INLINE = 8; // census groups shown before the "+ k more types" tail
 const SIMBAD_OBJECT_PAGE = 'https://simbad.cds.unistra.fr/simbad/sim-id?Ident=';
@@ -64,7 +63,11 @@ const ui = {
   fullCredit: $('#full-credit'),
   fullClose: $('#full-view-close'),
   mapPanel: $('#map-panel'),
-  sidePanel: $('#side-panel'),
+  mapNotes: $('#map-notes'),
+  imageTools: $('#image-panel .image-tools'),
+  skymapHelp: $('#skymap-tools .skymap-help'),
+  skymapLegend: $('#skymap-tools .skymap-legend'),
+  skymapLive: $('#skymap-live'),
   mapFigure: $('#map-figure'),
   mapFrame: $('#map-frame'),
   imageFigure: $('#image-panel .image-figure'),
@@ -181,8 +184,10 @@ function returnFocus() {
 }
 setView(skymap ? 'map' : 'image');
 placeLayout();
-SIDE_PANEL.addEventListener('change', placeLayout);
 SIDE_BY_SIDE.addEventListener('change', placeLayout);
+// The map's controls above the map and the picture's buttons above the picture take the same height, so
+// the two plates start level however the controls wrap.
+new ResizeObserver(levelPlates).observe(ui.skymapTools);
 
 start();
 
@@ -516,50 +521,45 @@ function setView(mode) {
   const sideBySide = ui.mapPanel.dataset.placed === 'true';
   const view = sideBySide ? 'image' : mode;
   ui.imagePanel.dataset.view = view;
-  document.body.dataset.view = view; // the side panel shows the map's controls or the caption to match
   ui.viewMap.setAttribute('aria-pressed', String(view === 'map'));
   ui.viewImage.setAttribute('aria-pressed', String(view === 'image'));
   skymap?.setActive(sideBySide || view === 'map');
 }
 
-// Where the map, its controls and the picture's caption live. On wide screens the sky map gets its own
-// column beside the picture, so choosing a field and seeing it need no switching; elsewhere it shares
-// the picture's frame, behind the Sky map / Image tabs. From 1100 px the map's controls and the caption
-// sit in a panel to the right, level with the pictures, so nothing needs scrolling to reach. The elements
-// move between these places; nothing is rebuilt.
+// Where the map and its controls live. From 1100 px the sky map gets its own column beside the picture,
+// so choosing a field and seeing it need no switching, with its controls (field of view, Explore this
+// field, the Webb list) on top of it and its help and legend below. Narrower, it shares the picture's
+// frame behind the Sky map / Image tabs, with everything below it. The elements move; nothing is rebuilt.
 function placeLayout() {
   const sideBySide = Boolean(skymap) && SIDE_BY_SIDE.matches;
-  const panel = SIDE_PANEL.matches;
-  const wasMap = ui.imagePanel.dataset.view === 'map';
-
-  if (panel) {
-    if (ui.skymapTools.parentElement !== ui.sidePanel) ui.sidePanel.append(ui.skymapTools, ui.caption);
-  } else if (ui.skymapTools.parentElement === ui.sidePanel) {
-    ui.imageFigure.append(ui.skymapTools, ui.caption);
-  }
-  ui.sidePanel.hidden = !panel;
-
   const placed = ui.mapPanel.dataset.placed === 'true';
-  if (sideBySide && !placed) {
+  if (sideBySide === placed) return;
+  const wasMap = ui.imagePanel.dataset.view === 'map';
+  if (sideBySide) {
+    ui.mapFigure.prepend(ui.skymapTools);
     ui.mapFrame.append(ui.skymapBox);
+    ui.mapNotes.append(ui.skymapHelp, ui.skymapLegend);
     ui.mapPanel.hidden = false;
     ui.mapPanel.dataset.placed = 'true';
-  } else if (!sideBySide && placed) {
+    document.body.dataset.layout = 'side-by-side';
+    setView('image');
+    if (wasMap) ui.skymapBox.querySelector('canvas')?.focus({ preventScroll: true });
+  } else {
     ui.imageFrame.append(ui.skymapBox);
+    ui.skymapTools.insertBefore(ui.skymapHelp, ui.skymapLive);
+    ui.skymapTools.insertBefore(ui.skymapLegend, ui.skymapLive);
+    ui.imageFigure.insertBefore(ui.skymapTools, ui.caption);
     ui.mapPanel.hidden = true;
     delete ui.mapPanel.dataset.placed;
+    delete document.body.dataset.layout;
+    setView(shown ? 'image' : 'map');
   }
+  levelPlates();
+}
 
-  if (sideBySide) document.body.dataset.layout = 'side-by-side';
-  else if (panel) document.body.dataset.layout = 'side-panel';
-  else delete document.body.dataset.layout;
-
-  if (sideBySide !== placed) {
-    setView(sideBySide || shown ? 'image' : 'map');
-    if (sideBySide && wasMap) ui.skymapBox.querySelector('canvas')?.focus({ preventScroll: true });
-  } else {
-    setView(ui.imagePanel.dataset.view);
-  }
+function levelPlates() {
+  const sideBySide = ui.mapPanel.dataset.placed === 'true';
+  ui.imageTools.style.minHeight = sideBySide ? `${ui.skymapTools.offsetHeight}px` : '';
 }
 
 // Survey cutouts are fetched at the size the picture is shown (CSS pixels), between 800 and 1600, so

@@ -1259,21 +1259,26 @@ input[aria-invalid="true"] {
   stroke-linecap: round;
 }
 
-/* ---- wider screens: a panel beside the pictures, and from 1700 px the sky map in its own column ---- */
+/* ---- from 1100 px: the sky map and the picture in one row, the map's controls on top of the map ---- */
 
 .side-title,
-.map-panel,
-.side-panel {
+.map-panel {
   display: none;
 }
 
-/* From 1100 px the map's controls and the picture's caption sit in a panel to the right of the picture,
-   level with it, so Explore this field is in reach without scrolling. With the Sky map / Image tabs the
-   panel shows whichever belongs to the tab. The table stays below. */
+/* Choosing a field and seeing it need no switching. The map's controls (field of view, Explore this
+   field, centre, the Webb list) sit above the map, level with the picture's buttons above the picture;
+   help and legend below the map, the caption below the picture, the table below both. The plates are
+   as large as the window's height allows; the page is as wide as they are, so the header lines up. */
 @media (min-width: 1100px) and (min-height: 600px) {
+  .page {
+    --plate: calc(100vh - 180px);
+    max-width: calc(2 * var(--plate) + 36px + 80px);
+    padding: 0 40px;
+  }
+
   .workspace {
-    grid-template-columns: minmax(0, min(1000px, calc(100vh - 140px))) minmax(300px, 380px);
-    justify-content: start;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 28px 36px;
   }
 
@@ -1283,54 +1288,6 @@ input[aria-invalid="true"] {
 
   .image-figure {
     max-width: none;
-  }
-
-  .side-panel:not([hidden]) {
-    display: flex;
-    flex-direction: column;
-    gap: 22px;
-    min-width: 0;
-    padding-top: 82px;
-  }
-
-  [data-layout="side-panel"][data-view="map"] .side-panel {
-    padding-top: 43px;
-  }
-
-  .side-panel .skymap-tools {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
-    margin-top: 0;
-  }
-
-  .side-panel .explore-here {
-    justify-self: stretch;
-  }
-
-  .side-panel .caption {
-    margin-top: 0;
-  }
-
-  [data-layout="side-panel"][data-view="image"] .side-panel .skymap-tools,
-  [data-layout="side-panel"][data-view="map"] .side-panel .caption {
-    display: none;
-  }
-}
-
-/* From 1700 px the map gets its own column beside the picture, so a field can be chosen and seen
-   without switching. The two plates are as large as the window's height allows; the page is as wide as
-   they and the panel are, so the header lines up with them. */
-@media (min-width: 1700px) and (min-height: 600px) {
-  .page {
-    --plate: calc(100vh - 140px);
-    --side: 380px;
-    max-width: calc(2 * var(--plate) + var(--side) + 2 * 36px + 80px);
-    padding: 0 40px;
-  }
-
-  .workspace {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) var(--side);
-    justify-content: stretch;
   }
 
   .map-panel:not([hidden]) {
@@ -1345,15 +1302,56 @@ input[aria-invalid="true"] {
     display: inline;
   }
 
-  /* The map has no graduated margin, and starts level with the picture below its switch row. */
   .map-frame {
     background-image: none;
   }
 
-  .map-panel .image-figure::before {
-    content: "";
-    display: block;
-    height: 42px;
+  /* The controls strip on top of the map: field of view and Explore this field first, then the centre
+     and the Webb list; it wraps as the column narrows. */
+  .map-panel .skymap-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 18px;
+    margin: 0 0 10px;
+  }
+
+  .map-panel .fov-control {
+    flex: 1 1 280px;
+    order: 1;
+  }
+
+  .map-panel .explore-here {
+    flex: 0 0 auto;
+    order: 2;
+  }
+
+  .map-panel .skymap-readout {
+    flex: 1 1 230px;
+    order: 3;
+  }
+
+  .map-panel .webb-control {
+    flex: 0 1 auto;
+    order: 4;
+  }
+
+  .map-panel .webb-control select {
+    flex: 0 1 15rem;
+    width: 15rem;
+  }
+
+  /* The picture's buttons sit at the foot of a row as tall as the map's controls (main.js sets it). */
+  [data-layout="side-by-side"] #image-panel .image-tools {
+    align-items: flex-end;
+    align-content: flex-end;
+  }
+
+  .map-notes {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 14px;
   }
 }
 
