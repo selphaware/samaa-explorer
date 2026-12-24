@@ -13,15 +13,7 @@ def cut(**k):
         try: return np.asarray(Image.open(io.BytesIO(urllib.request.urlopen('https://alasky.cds.unistra.fr/hips-image-services/hips2fits?' + urllib.parse.urlencode(q), timeout=90).read())).convert('L')).astype(float)
         except Exception as e: err = e; print('   retry', e, flush=True)
     raise err
-wide = lambda f, a: 2 * math.degrees(math.atan(math.tan(math.radians(f / 2)) * a))
-for name, ra, dec, f, rot in [('m31', 10.68470833, 41.26875, 1.5, 0), ('m42 turned', 83.8201, -5.3876, 1.0, 27), ('10 degrees', 56.6, 24.1, 10, 0)]:
-    try:
-        w, h = 1200, 600
-        A = cut(hips='CDS/P/DSS2/color', ra=ra, dec=dec, fov=round(wide(f, 2), 5), width=w, height=h, rotation_angle=rot)
-        B = cut(hips='CDS/P/DSS2/color', ra=ra, dec=dec, fov=f, width=h, height=h, rotation_angle=rot)
-        C = A[:, 300:900]; c = lambda a, b: np.corrcoef(a.ravel(), b.ravel())[0, 1]
-        print(name, A.shape, 'middle of the wide one against the square one: r =', round(c(C, B), 4), '| shifted 2 px', round(c(C[:, 2:], B[:, :-2]), 4), flush=True)
-    except Exception as e: print(name, 'failed', e)
+
 class H(SimpleHTTPRequestHandler):
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".png": "image/png"}
     def log_message(self, *a): pass
@@ -34,21 +26,23 @@ with sync_playwright() as pw:
     p.route('**/simbad/sim-tap/sync*', stand.tap)
     p.route('**/hips-image-services/hips2fits*', lambda r: r.fulfill(status=500, headers={'access-control-allow-origin': '*'}, body='') if block['on'] else r.continue_())
     p.goto(BASE + '/index.html'); p.wait_for_timeout(800); p.click('#layout-tabs'); p.wait_for_timeout(500)
-    def go(tag, h, blocked=False):
-        block['on'] = blocked; p.goto('about:blank'); p.goto(BASE + '/index.html#' + h + '&hips=CDS%2FP%2FDSS2%2Fcolor'); t = time.time()
+    seen = []
+    p.on('requestfinished', lambda r: seen.append((r.url, round(r.timing['responseEnd'] / 1000, 1))) if 'unistra' in r.url else None)
+    p.on('requestfailed', lambda r: seen.append((r.url, r.failure)) if 'unistra' in r.url else None)
+    def go(tag, h, layout, blocked=False):
+        block['on'] = blocked; seen.clear(); p.goto('about:blank'); p.goto(BASE + '/index.html'); p.evaluate(f"() => localStorage.setItem('samaa.layout', '{layout}')"); p.goto('about:blank'); p.goto(BASE + '/index.html#' + h + '&hips=CDS%2FP%2FDSS2%2Fcolor'); t = time.time()
         try: p.wait_for_selector('#image-panel[data-source]:not([aria-busy])', timeout=100000)
         except Exception as e: print(tag, 'timed out')
-        p.wait_for_timeout(700); p.evaluate("() => document.querySelector('#image-panel').scrollIntoView()"); p.wait_for_timeout(200)
-        print(tag, round(time.time() - t, 1), 's |', p.inner_text('#image-error')[:120].replace('\n', ' '), '|', [l for l in p.inner_text('#image-caption').splitlines() if 'FoV' in l or 'bar' in l], p.evaluate("() => [document.querySelector('#sky-image').naturalWidth, document.querySelector('#sky-image').naturalHeight]"), flush=True)
-        p.screenshot(path=OUT / f'{tag}.png')
-    go('m31', 'ra=10.68470833&dec=41.26875&fov=1.5&preset=m31')
-    p.click('#layout-side'); p.wait_for_timeout(9000); print('side', p.evaluate("() => [document.querySelector('#sky-image').naturalWidth, document.querySelector('#sky-image').naturalHeight]")); p.screenshot(path=OUT / 'm31side.png')
-    p.click('#layout-tabs'); p.wait_for_timeout(9000); print('tabs', p.evaluate("() => [document.querySelector('#sky-image').naturalWidth, document.querySelector('#sky-image').naturalHeight]"))
-    go('m31tiles', 'ra=10.68470833&dec=41.26875&fov=1.5&preset=m31', True)
-    go('webb', 'ra=187.0463&dec=44.0936&fov=0.1')
-    go('webbwide', 'ra=274.7&dec=-13.85&fov=0.2')
-    go('webbtiles', 'ra=187.0463&dec=44.0936&fov=0.1', True)
-    go('rubin', 'ra=270.6&dec=-23.7&fov=2')
+        p.wait_for_timeout(700)
+        print(tag, layout, round(time.time() - t, 1), 's |', p.get_attribute('#image-panel', 'data-source'), '|', p.inner_text('#image-error').replace('\n', ' ')[-110:], flush=True)
+        for u, d in seen:
+            if 'hips2fits' in u and 'DSS2' not in u: print('     ', u.split('?')[1][:230], d)
+        r = [d for u, d in seen if 'Norder' in u]; print('      tiles', len(r), 'slowest', max([x for x in r if not isinstance(x, str)], default=None), 'failed', len([x for x in r if isinstance(x, str)]), flush=True)
+        p.evaluate("() => document.querySelector('#image-panel').scrollIntoView()"); p.wait_for_timeout(200); p.screenshot(path=OUT / f'{tag}_{layout}.png')
+    R = 'ra=270.6&dec=-23.7&fov=2'
+    for n in range(2):
+        for layout in ('side-by-side', 'tabs'): go(f'rubin{n}', R, layout)
+    for layout in ('side-by-side', 'tabs'): go('rubintiles', R, layout, True)
     b.close()
 for f in sorted(OUT.glob('*.png')):
     i = Image.open(f).convert('RGB'); i.thumbnail((1100, 1100)); o = io.BytesIO(); i.save(o, 'JPEG', quality=72); t = base64.b64encode(gzip.compress(o.getvalue())).decode()
