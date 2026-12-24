@@ -97,8 +97,27 @@ def seen_from_earth(command, tol_arcsec, floor_km, first_steps_per_day):
         except ValueError as err:
             print(f'    {err}; sampling more closely', flush=True)
             per_day *= 4
-    miss = np.linalg.norm(fit.chebyshev_at(pieces, t) - xyz, axis=1) / dist / ARCSEC
-    return pieces, float(miss.max()), float(np.median(miss)), stop
+    # Close flybys of the Earth turn faster than even that sampling follows: those hours are asked for again,
+    # minute by minute, and fitted on their own.
+    miss = np.linalg.norm(fit.chebyshev_at(pieces, t) - xyz, axis=1)
+    refined, checked = [], []
+    for piece in pieces:
+        inside = (t >= piece[0] - 1e-9) & (t <= piece[1] + 1e-9)
+        if (miss[inside] <= 2 * tol[inside]).all():
+            refined.append(piece)
+            checked.append(miss[inside] / dist[inside] / ARCSEC)
+            continue
+        near = np.array(vectors(command, EARTH, T0 + piece[0], T0 + piece[1], 1500, light_time=True))
+        when, where = near[:, 0] - T0, near[:, 1:4]
+        away = np.linalg.norm(where, axis=1)
+        finer = fit.chebyshev(when, where, np.maximum(tol_arcsec * ARCSEC * away, floor_km), accept_jumps=True)
+        finer[0][0], finer[-1][1] = piece[0], piece[1]
+        refined += finer
+        checked.append(np.linalg.norm(fit.chebyshev_at(finer, when) - where, axis=1) / away / ARCSEC)
+    every = np.concatenate(checked)
+    if len(refined) > len(pieces):
+        print(f'    {len(pieces)} pieces became {len(refined)}; closest {dist.min():.0f} km', flush=True)
+    return refined, float(every.max()), float(np.median(every)), stop
 
 
 def collect_bodies():
