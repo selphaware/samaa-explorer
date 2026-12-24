@@ -1,0 +1,61 @@
+id,command,name,kind,radius_km,colour,also
+sun,10,Sun,planet,695700,#ffd76a,the Sun
+mercury,199,Mercury,planet,2440.5,#c2b8aa,
+venus,299,Venus,planet,6051.8,#f3e2b3,
+mars,499,Mars,planet,3396.2,#ea7a50,the Red Planet
+jupiter,599,Jupiter,planet,71492,#e6c097,
+saturn,699,Saturn,planet,60268,#f0dca2,
+uranus,799,Uranus,planet,25559,#a5e8ea,
+neptune,899,Neptune,planet,24764,#7f9bff,
+pluto,999,Pluto,dwarf,1188.3,#dcbd9f,134340
+ceres,1;,Ceres,dwarf,469.7,#b9b9bd,1 Ceres
+haumea,136108;,Haumea,dwarf,780,#e3e8ee,136108
+makemake,136472;,Makemake,dwarf,715,#d8977a,136472
+eris,136199;,Eris,dwarf,1163,#ececf4,136199
+moon,301,Moon,moon,1737.4,#e4e2da,the Moon Luna
+vesta,4;,Vesta,asteroid,262.7,,4 Vesta
+pallas,2;,Pallas,asteroid,256,,2 Pallas
+juno-asteroid,3;,Juno (asteroid),asteroid,123,,3 Juno
+hygiea,10;,Hygiea,asteroid,217,,10 Hygiea
+psyche-asteroid,16;,Psyche (asteroid),asteroid,111,,16 Psyche
+lutetia,21;,Lutetia,asteroid,49,,21 Lutetia
+ida,243;,Ida,asteroid,15.7,,243 Ida Dactyl
+mathilde,253;,Mathilde,asteroid,26.4,,253 Mathilde
+eros,433;,Eros,asteroid,8.4,,433 Eros
+patroclus,617;,Patroclus,asteroid,57,,617 Patroclus Trojan
+hektor,624;,Hektor,asteroid,113,,624 Hektor Trojan
+phaethon,3200;,Phaethon,asteroid,2.9,,3200 Phaethon Geminids
+eurybates,3548;,Eurybates,asteroid,32,,3548 Eurybates Trojan
+toutatis,4179;,Toutatis,asteroid,1.2,,4179 Toutatis
+itokawa,25143;,Itokawa,asteroid,0.165,,25143 Itokawa Hayabusa
+didymos,65803;,Didymos,asteroid,0.38,,65803 Didymos Dimorphos DART
+apophis,99942;,Apophis,asteroid,0.17,,99942 Apophis
+bennu,101955;,Bennu,asteroid,0.245,,101955 Bennu OSIRIS-REx
+dinkinesh,152830;,Dinkinesh,asteroid,0.36,,152830 Dinkinesh Selam
+ryugu,162173;,Ryugu,asteroid,0.448,,162173 Ryugu Hayabusa2
+kamooalewa,469219;,Kamoʻoalewa,asteroid,0.03,,469219 Kamooalewa quasi-moon
+donaldjohanson,52246;,Donaldjohanson,asteroid,2.5,,52246 Donaldjohanson
+chiron,2060;,Chiron,distant,98,,2060 Chiron
+chariklo,10199;,Chariklo,distant,125,,10199 Chariklo
+sedna,90377;,Sedna,distant,453,,90377 Sedna
+quaoar,50000;,Quaoar,distant,545,,50000 Quaoar
+gonggong,225088;,Gonggong,distant,615,,225088 Gonggong
+orcus,90482;,Orcus,distant,455,,90482 Orcus
+varuna,20000;,Varuna,distant,334,,20000 Varuna
+arrokoth,486958;,Arrokoth,distant,9,,486958 Arrokoth Ultima Thule
+halley,DES=1P;CAP;NOFRAG,Halley's Comet,comet,5.5,,1P/Halley
+encke,DES=2P;CAP;NOFRAG,Encke's Comet,comet,2.4,,2P/Encke
+tempel-1,DES=9P;CAP;NOFRAG,Tempel 1,comet,3,,9P/Tempel 1 Deep Impact
+borrelly,DES=19P;CAP;NOFRAG,Borrelly,comet,2.4,,19P/Borrelly
+schwassmann-wachmann-1,DES=29P;CAP;NOFRAG,Schwassmann-Wachmann 1,comet,30,,29P
+tempel-tuttle,DES=55P;CAP;NOFRAG,Tempel-Tuttle,comet,1.8,,55P/Tempel-Tuttle Leonids
+churyumov-gerasimenko,DES=67P;CAP;NOFRAG,Churyumov-Gerasimenko,comet,1.7,,67P/Churyumov-Gerasimenko Rosetta
+wild-2,DES=81P;CAP;NOFRAG,Wild 2,comet,2,,81P/Wild 2 Stardust
+hartley-2,DES=103P;CAP;NOFRAG,Hartley 2,comet,0.8,,103P/Hartley 2 EPOXI
+swift-tuttle,DES=109P;CAP;NOFRAG,Swift-Tuttle,comet,13,,109P/Swift-Tuttle Perseids
+hale-bopp,DES=C/1995 O1;CAP;NOFRAG,Hale-Bopp,comet,30,,C/1995 O1 Hale-Bopp
+neowise,DES=C/2020 F3;CAP;NOFRAG,NEOWISE,comet,2.5,,C/2020 F3 NEOWISE
+tsuchinshan-atlas,DES=C/2023 A3;CAP;NOFRAG,Tsuchinshan-ATLAS,comet,,,C/2023 A3 Tsuchinshan-ATLAS
+oumuamua,DES=1I;,ʻOumuamua,interstellar,0.1,,1I/2017 U1 Oumuamua
+borisov,DES=2I;CAP;NOFRAG,Borisov,interstellar,0.5,,2I/Borisov
+atlas-interstellar,DES=3I;CAP;NOFRAG,3I/ATLAS,interstellar,,,3I/ATLAS C/2025 N1

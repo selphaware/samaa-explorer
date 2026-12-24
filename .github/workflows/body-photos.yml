@@ -1,0 +1,31 @@
+name: Fetch planet and moon photographs
+
+# Downloads the NASA photographs listed in tools/photos/photos.csv on a GitHub runner and prints them to
+# the log, to be reviewed and committed in a pull request. Public pictures only: no secrets, no AWS
+# sign-in, and it changes nothing in the repository or on the site.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: sheet = one contact sheet of all candidates, final = the pictures the page uses
+        type: choice
+        options: [final, sheet]
+        default: final
+
+permissions:
+  contents: read
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --quiet pillow==12.0.0
+      - run: python tools/photos/fetch.py "$RUNNER_TEMP/photos" "$MODE"
+        env:
+          MODE: ${{ inputs.mode || 'final' }}

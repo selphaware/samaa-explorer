@@ -1,0 +1,66 @@
+id,command,name,kind,launched,at,also
+webb,-170,James Webb Space Telescope,telescope,2021,,JWST
+roman,-211,Roman Space Telescope,telescope,2026,,Nancy Grace Roman RST NGR
+euclid,-680,Euclid,telescope,2023,,
+gaia,-139479,Gaia,telescope,2013,,
+herschel,-486,Herschel,telescope,2009,,
+planck,-489,Planck,telescope,2009,,
+kepler,-227,Kepler,telescope,2009,,
+spitzer,-79,Spitzer,telescope,2003,,SIRTF
+voyager-1,-31,Voyager 1,leaving,1977,,
+voyager-2,-32,Voyager 2,leaving,1977,,
+pioneer-10,-23,Pioneer 10,leaving,1972,,
+pioneer-11,-24,Pioneer 11,leaving,1973,,
+new-horizons,-98,New Horizons,leaving,2006,,
+juice,-28,JUICE,explorer,2023,,Jupiter Icy Moons Explorer
+europa-clipper,-159,Europa Clipper,explorer,2024,,
+juno,-61,Juno,explorer,2011,,
+lucy,-49,Lucy,explorer,2021,,
+psyche,-255,Psyche,explorer,2023,,
+hera,-91,Hera,explorer,2024,,
+hayabusa2,-37,Hayabusa2,explorer,2014,,
+osiris-apex,-64,OSIRIS-APEX,explorer,2016,,OSIRIS-REx
+mmx,-239,MMX,explorer,2026,,Martian Moons eXploration
+escapade-blue,-9,ESCAPADE Blue,explorer,2025,,
+escapade-gold,-10,ESCAPADE Gold,explorer,2025,,
+roadster,-143205,Tesla Roadster,explorer,2018,,SpaceX Starman
+parker,-96,Parker Solar Probe,sun,2018,,PSP
+solar-orbiter,-144,Solar Orbiter,sun,2020,,
+stereo-a,-234,STEREO-A,sun,2006,,
+soho,-21,SOHO,sun,1995,,
+ace,-92,ACE,sun,1997,,Advanced Composition Explorer
+wind,-8,Wind,sun,1994,,
+dscovr,-78,DSCOVR,sun,2015,,
+imap,-43,IMAP,sun,2025,,Interstellar Mapping and Acceleration Probe
+swfo-l1,-231,SWFO-L1,sun,2025,,SOLAR-1
+aditya-l1,-156,Aditya-L1,sun,2023,,ISRO
+carruthers,-171,Carruthers Geocorona Observatory,sun,2025,,CGO
+ulysses,-55,Ulysses,sun,1990,,
+lunar-flashlight,-164,Lunar Flashlight,adrift,2022,,
+lunar-trailblazer,-242,Lunar Trailblazer,adrift,2025,,
+biosentinel,-70007,BioSentinel,adrift,2022,,
+clementine,-40000,Clementine,adrift,1994,,
+grail-stage,-176,GRAIL second stage,adrift,2011,,rocket
+juno-stage,-610,Juno Centaur stage,adrift,2011,,rocket
+lucy-stage,-490,Lucy Centaur stage,adrift,2021,,rocket
+dart-stage,-149498,DART Falcon 9 stage,adrift,2021,,rocket
+vulcan-stage,-161448,Vulcan Cert-2 Centaur stage,adrift,2024,,rocket
+escapade-stage,-9901495,ESCAPADE New Glenn stage,adrift,2025,,rocket
+roman-stage,-1100533,Roman Falcon Heavy second stage,adrift,2026,,rocket
+curiosity,,Curiosity,surface,2011,mars,Mars Science Laboratory MSL
+perseverance,,Perseverance,surface,2020,mars,Mars 2020 Ingenuity
+insight,,InSight,surface,2018,mars,
+opportunity,,Opportunity,surface,2003,mars,MER-B
+spirit,,Spirit,surface,2003,mars,MER-A
+bepicolombo,,BepiColombo,orbiter,2018,mercury,MPO MMO Mio
+mro,,Mars Reconnaissance Orbiter,orbiter,2005,mars,MRO
+mars-express,,Mars Express,orbiter,2003,mars,MEX
+mars-odyssey,,Mars Odyssey,orbiter,2001,mars,
+tgo,,ExoMars Trace Gas Orbiter,orbiter,2016,mars,TGO
+hope,,Hope,orbiter,2020,mars,Emirates Mars Mission EMM
+lro,,Lunar Reconnaissance Orbiter,orbiter,2009,moon,LRO
+chandrayaan-2,,Chandrayaan-2,orbiter,2019,moon,ISRO
+danuri,,Danuri,orbiter,2022,moon,KPLO
+artemis-p1,,ARTEMIS-P1,orbiter,2007,moon,THEMIS-B
+artemis-p2,,ARTEMIS-P2,orbiter,2007,moon,THEMIS-C
+dawn,,Dawn,orbiter,2007,ceres,

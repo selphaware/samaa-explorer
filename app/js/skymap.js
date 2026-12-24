@@ -6,6 +6,8 @@
 // the user acts on the map (onPick / onPickPreset / onPickWebb), never when the form moves it (setTarget).
 // Telescope images are drawn as their outlines, or where an outline would be too small to see, as a hexagon
 // (Webb, like one of its mirror segments) or a circle (Rubin, like its single round mirror).
+// Planets, moons, spacecraft and stars with planets are drawn where solar.js says they are at the moment
+// shown. A planet's moons are counted beside its name until the map is zoomed in far enough to part them.
 
 const DATA_URLS = {
   stars: 'data/sky/stars.json',
@@ -27,7 +29,7 @@ const FOV_MAX = FOV_STEPS[FOV_STEPS.length - 1];
 const GLOBE = 0.47; // globe radius at zoom 1, as a fraction of the canvas's shorter side
 const ZOOM_MIN = 1;
 const ZOOM_START = 1.25; // the globe a little larger than the canvas, its limb curving at the corners
-const ZOOM_MAX = 600;
+const ZOOM_MAX = 20000; // close enough to part Pluto from Charon
 const FRAME_SHARE = 0.17; // "zoom to the frame" makes the frame's half-width this share of the canvas
 const MAX_DPR = 2;
 const TAP_SLOP = 6; // px a pointer may move and still count as a tap
@@ -60,6 +62,16 @@ const STYLE = {
   rubinFill: 'rgba(110, 222, 196, 0.07)',
   rubinSelected: '#c4fbe9',
   rubinLabel: 'rgba(196, 246, 230, 0.95)',
+  planetLabel: '#fff4da',
+  moon: '#cfd6ea',
+  moonLabel: 'rgba(214, 221, 240, 0.95)',
+  small: '#c6b18c',
+  smallLabel: 'rgba(222, 207, 176, 0.95)',
+  craft: '#ff9d7a',
+  craftLabel: 'rgba(255, 196, 172, 0.96)',
+  exo: '#a9e37c',
+  exoLabel: 'rgba(205, 240, 178, 0.95)',
+  bodySelected: '#ffffff',
 };
 // The colours of a telescope image's outline, symbol and label.
 const TONE = {
@@ -76,8 +88,14 @@ const BV_EDGES = [-0.1, 0.15, 0.4, 0.65, 0.9, 1.2, 1.5];
 const BV_COLOURS = ['#aac5ff', '#c9d8ff', '#e9edff', '#fbf6ea', '#ffeac6', '#ffd59e', '#ffbf82', '#ffa26c'];
 
 // Grid spacings, degrees: RA in hour-friendly steps, Dec in round degrees and minutes.
-const RA_STEPS = [30, 15, 7.5, 5, 2.5, 1.25, 0.5, 0.25, 0.125, 1 / 24, 1 / 48];
-const DEC_STEPS = [30, 15, 10, 5, 2, 1, 0.5, 0.25, 1 / 6, 1 / 12, 1 / 30, 1 / 60];
+const RA_STEPS = [30, 15, 7.5, 5, 2.5, 1.25, 0.5, 0.25, 0.125, 1 / 24, 1 / 48, 1 / 120, 1 / 240, 1 / 480, 1 / 1200, 1 / 2400];
+const DEC_STEPS = [30, 15, 10, 5, 2, 1, 0.5, 0.25, 1 / 6, 1 / 12, 1 / 30, 1 / 60, 1 / 120, 1 / 360, 1 / 720, 1 / 1800, 1 / 3600];
+
+// Symbol sizes (px radius) of the planets and other round bodies while their real disc is smaller than that.
+const DISC_PX = { sun: 8, moon: 6.5, jupiter: 6, saturn: 5.2, venus: 5.4, mars: 4.8, mercury: 4.2, uranus: 4.6, neptune: 4.6 };
+const DISC_PX_DWARF = 3.4;
+// Saturn's rings: inner edge of C and outer edge of A (km), and the planet's pole, which they circle.
+const RINGS = { inner: 74658, outer: 136780, pole: [40.589 * DEG, 83.537 * DEG] };
 
 /**
  * Build the map inside the given elements and return its controller.
@@ -87,6 +105,7 @@ const DEC_STEPS = [30, 15, 10, 5, 2, 1, 0.5, 0.25, 1 / 6, 1 / 12, 1 / 30, 1 / 60
  *   onPick({ ra, dec, fov })   the user chose a field on the map (degrees); it is a Custom position
  *   onPickPreset(id)           the user chose a preset by its symbol
  *   onPickWebb(id)             the user chose a Webb image by its outline or hexagon
+ *   onPickBody(id)             the user chose a planet, moon, spacecraft or star with planets
  *   onExplore()                the user asked to explore the field (button, or Enter on the map)
  */
 export function createSkyMap(els, callbacks) {
@@ -100,6 +119,13 @@ export function createSkyMap(els, callbacks) {
   let presets = []; // { id, label, category, fov, x, y, z }
   let webb = []; // { id, name, label, fov, x, y, z, rings: [[{ x, y, z }, …], …] }
   let selectedWebbId = null;
+  let selectedBodyId = null;
+  let bodies = []; // solar.js items; their positions change in place as time moves
+  let exo = []; // stars with planets
+  const layers = { targets: true, telescopes: true, planets: true, moons: true, small: true, craft: true, exo: true };
+  let onScreenBodies = []; // { body, sx, sy, r } for hit-testing, refreshed every frame
+  let onScreenExo = [];
+  let describeBody = (body) => body.name;
   let onScreenOutlines = []; // { webb, pts: [[sx, sy], …][] } for hit-testing inside an outline
   let size = { w: 0, h: 0, dpr: 1 };
   let active = false;
@@ -161,6 +187,24 @@ export function createSkyMap(els, callbacks) {
       }));
       invalidate();
     },
+    /** The solar system's objects (solar.js items) and how to describe one in a tooltip. */
+    setBodies(list, describe) {
+      bodies = list;
+      if (describe) describeBody = describe;
+      invalidate();
+    },
+    /** The stars known to have planets. */
+    setExo(list) {
+      exo = list;
+      invalidate();
+    },
+    /** Show or hide a legend's objects: targets, telescopes, planets, moons, small, craft or exo. */
+    setLayer(name, on) {
+      layers[name] = on;
+      invalidate();
+    },
+    /** The objects have moved (or been renamed): draw them again. */
+    refresh: invalidate,
     /** Only these preset ids stand out (the preset filter's matches); null shows them all. */
     setFilter(ids) {
       filterIds = ids;
@@ -168,22 +212,25 @@ export function createSkyMap(els, callbacks) {
     },
     /**
      * Move the map to a target set by the form. Never calls back: the form already holds it.
-     * { ra, dec, fov } in degrees; presetId highlights that preset (null for Custom), webbId that Webb image.
+     * { ra, dec, fov } in degrees; presetId highlights that preset (null for Custom), webbId that Webb image,
+     * bodyId that planet, moon, spacecraft or star.
      */
-    setTarget({ ra, dec, fov: newFov, presetId = null, webbId = null }, { animate = false, fit = false } = {}) {
+    setTarget({ ra, dec, fov: newFov, presetId = null, webbId = null, bodyId = null }, { animate = false, fit = false, refit = false } = {}) {
       selectedId = presetId;
       selectedWebbId = webbId;
+      selectedBodyId = bodyId;
       fov = clampFov(newFov);
       syncFovControl();
       const dest = { ra: ra * DEG, dec: dec * DEG };
       const goal = flight ? flight.to : view;
       // `fit` zooms in until the frame is a readable size (never out).
-      const zoom = fit ? Math.max(goal.zoom, zoomForFrame(fov)) : goal.zoom;
+      // `refit` zooms to that size exactly, out as well as in: from close to Pluto back to the Moon.
+      const zoom = refit ? zoomForFrame(fov) : fit ? Math.max(goal.zoom, zoomForFrame(fov)) : goal.zoom;
       if (angleBetween(goal, dest) < 1e-6 && Math.abs(zoom - goal.zoom) < 1e-9) {
         invalidate();
         return;
       }
-      if (animate || fit) flyTo({ ...dest, zoom });
+      if (animate || fit || refit) flyTo({ ...dest, zoom });
       else {
         cancelFlight();
         view.ra = dest.ra;
@@ -498,11 +545,14 @@ export function createSkyMap(els, callbacks) {
       ctx.restore();
     }
 
-    // Label boxes already drawn, so later labels can avoid them; starts with the zoom buttons' corner.
-    const placed = [{ x: w - 52, y: 0, w: 52, h: 134 }];
+    // Label boxes already drawn, so later labels can avoid them; starts with the zoom buttons' corner and the finder.
+    const placed = [{ x: w - 52, y: 0, w: 52, h: 134 }, { x: 0, y: 0, w: Math.min(268, w - 48), h: 50 }];
     const smallWebb = drawWebbOutlines(B, R);
     const frame = drawFrame(R, placed);
+    drawExo(B, R);
+    drawBodies(B, R, placed, frame);
     drawMarkersAndLabels(B, R, placed, frame, smallWebb);
+    drawExoLabels(placed);
     drawConstellationNames(B, R, placed);
     drawGridLabels(B, R, extent, placed);
     updateReadout();
@@ -820,7 +870,8 @@ export function createSkyMap(els, callbacks) {
     ctx.restore();
     // `box` is how far the frame and its reticle reach from the centre; labels go outside it.
     const box = inner ? hf : gap + arm;
-    placed.push({ x: cx - box - 2, y: cy - box - 2, w: 2 * box + 4, h: 2 * box + 4 });
+    const area = { x: cx - box - 2, y: cy - box - 2, w: 2 * box + 4, h: 2 * box + 4 };
+    placed.push(area);
     ctx.font = `12px ${FONT_MONO}`;
     const text = formatFov(fov);
     const spots = inner
@@ -829,7 +880,7 @@ export function createSkyMap(els, callbacks) {
     if (!spots.some(([x, y, align]) => drawText(text, x, y, STYLE.frame, placed, 0, align))) {
       drawText(text, spots[0][0], spots[0][1], STYLE.frame, placed, 0, spots[0][2], true);
     }
-    return { hf, resizable, box };
+    return { hf, resizable, box, area, inner };
   }
 
   // Webb images large enough on screen are drawn as their outlines (and can be clicked inside); the
@@ -837,6 +888,7 @@ export function createSkyMap(els, callbacks) {
   function drawWebbOutlines(B, R) {
     onScreenOutlines = [];
     const small = [];
+    if (!layers.telescopes) return small;
     for (const item of webb) {
       const c = project(item, B, R);
       if (!c.front) continue;
@@ -886,7 +938,7 @@ export function createSkyMap(els, callbacks) {
     const s = Math.min(6.5, 4 + 0.5 * Math.log2(view.zoom));
     onScreenMarkers = [];
     const visible = [];
-    for (const preset of presets) {
+    for (const preset of layers.targets ? presets : []) {
       const p = project(preset, B, R);
       if (!p.front || p.sx < -10 || p.sy < -10 || p.sx > size.w + 10 || p.sy > size.h + 10) continue;
       const matches = !filterIds || filterIds.has(preset.id);
@@ -932,6 +984,310 @@ export function createSkyMap(els, callbacks) {
         else placeLabel(m, s, placed, m.webb ? m.webb.tone.label : STYLE.label, false);
       }
     }
+  }
+
+  // ---- planets, moons, spacecraft and stars with planets ----
+
+  function onCanvas(p, margin = 10) {
+    return p.front && p.sx > -margin && p.sy > -margin && p.sx < size.w + margin && p.sy < size.h + margin;
+  }
+
+  // Half the width of a body's real disc on screen.
+  function trueRadius(body, R) {
+    return body.radius && body.dist ? Math.min(20000, (body.radius / body.dist) * R) : 0;
+  }
+
+  function symbolRadius(body, R) {
+    const real = trueRadius(body, R);
+    if (body.layer === 'planets' || body.id === 'moon') return Math.max(DISC_PX[body.id] ?? DISC_PX_DWARF, real);
+    if (body.layer === 'moons') return Math.max(body.radius ? 2.6 : 1.7, real);
+    return 3.4;
+  }
+
+  function drawBodies(B, R, placed, frame) {
+    onScreenBodies = [];
+    // Labels may stand inside a large frame (that is where a planet's moons are), not on its reticle.
+    const cx = size.w / 2;
+    const cy = size.h / 2;
+    const avoid = placed.filter((b) => b !== frame.area);
+    if (!frame.inner) avoid.push(frame.area);
+
+    const at = new Map(); // body → its place on screen
+    const collapsed = new Map(); // planet → how many of its moons are still too close to it to draw
+    const drawn = { small: [], craft: [], moons: [], planets: [] };
+    for (const body of bodies) {
+      if (!body.shown || body.at || !layers[body.layer]) continue;
+      const p = project(body, B, R);
+      const spot = { body, sx: p.sx, sy: p.sy, front: p.front, r: symbolRadius(body, R) };
+      at.set(body, spot);
+      if (body.layer !== 'moons' && onCanvas(p, spot.r + 10)) drawn[body.layer].push(spot);
+    }
+    if (layers.moons) {
+      for (const [body, spot] of at) {
+        if (body.layer !== 'moons') continue;
+        if (!body.parent) { // the Earth's own Moon
+          if (onCanvas(spot, spot.r + 10)) drawn.moons.push(spot);
+          continue;
+        }
+        if (!spot.front) continue;
+        const host = at.get(body.parent) ?? { ...project(body.parent, B, R), r: layers.planets ? symbolRadius(body.parent, R) : 0 };
+        const apart = Math.hypot(spot.sx - host.sx, spot.sy - host.sy);
+        const disc = trueRadius(body.parent, R);
+        const showsDisc = disc >= host.r - 1e-6;
+        // Behind the planet's disc: really out of sight. Too close to tell apart at this zoom: counted instead.
+        if (showsDisc && apart < disc && !body.nearer) continue;
+        if (!showsDisc && apart < host.r + spot.r + 1.5) {
+          collapsed.set(body.parent, (collapsed.get(body.parent) ?? 0) + 1);
+          continue;
+        }
+        if (onCanvas(spot)) drawn.moons.push(spot);
+      }
+    }
+
+    for (const spot of drawn.small) drawSmallBody(spot, B, R);
+    for (const spot of drawn.craft) {
+      ctx.strokeStyle = tint(spot.body, STYLE.craft);
+      ctx.fillStyle = 'rgba(8, 13, 36, 0.85)';
+      ctx.lineWidth = isChosen(spot.body) ? 2 : 1.4;
+      drawCraft(ctx, spot.body.kind, spot.sx, spot.sy, isChosen(spot.body) ? 5.6 : 4.6);
+    }
+    const behind = drawn.moons.filter((m) => m.body.parent && !m.body.nearer);
+    const before = drawn.moons.filter((m) => !behind.includes(m));
+    for (const spot of behind) drawDisc(spot, STYLE.moon);
+    // The larger the disc the further back, so Venus is not lost behind the Sun's symbol.
+    drawn.planets.sort((a, b) => b.r - a.r);
+    for (const spot of drawn.planets) {
+      if (spot.body.id === 'saturn') drawSaturn(spot, B, R);
+      else drawDisc(spot, spot.body.colour);
+    }
+    for (const spot of before) drawDisc(spot, spot.body.colour ?? STYLE.moon);
+
+    onScreenBodies = [...drawn.small, ...drawn.craft, ...behind, ...before, ...drawn.planets];
+
+    // Names, the most looked-for first, each where there is still room; none across a disc.
+    for (const m of [...drawn.planets, ...drawn.moons.filter((x) => x.body.radius)]) {
+      const wide = m.body.id === 'saturn' ? m.r * 2 : m.r;
+      avoid.push({ x: m.sx - wide, y: m.sy - m.r, w: wide * 2, h: m.r * 2, disc: true });
+    }
+    ctx.font = `600 13px ${FONT_UI}`;
+    const chosen = onScreenBodies.find((m) => isChosen(m.body));
+    if (chosen) nameBody(chosen, collapsed, avoid, STYLE.bodySelected, true, cx, cy, frame);
+    for (const m of [...drawn.planets].sort((a, b) => a.sy - b.sy)) {
+      if (m !== chosen) nameBody(m, collapsed, avoid, STYLE.planetLabel, false);
+    }
+    const ownMoon = before.find((m) => m.body.id === 'moon');
+    if (ownMoon && ownMoon !== chosen) nameBody(ownMoon, collapsed, avoid, STYLE.planetLabel, false);
+    ctx.font = `12px ${FONT_UI}`;
+    const moons = drawn.moons.filter((m) => m !== chosen && m !== ownMoon).sort((a, b) => importance(b.body) - importance(a.body));
+    // The small moons far from their planet get names once zoomed in on it, not on the wide sky.
+    const lone = moons.length <= 60 && view.zoom > 25 ? moons : moons.filter((m) => m.body.radius);
+    for (const m of lone.slice(0, 70)) labelBeside(m, m.body.name, avoid, STYLE.moonLabel);
+    const others = [...drawn.craft, ...drawn.small].filter((m) => m !== chosen);
+    const roomy = view.zoom >= 2.6 || others.length <= 24;
+    for (const m of others) {
+      if (roomy || m.body.kind === 'leaving' || m.body.kind === 'telescope') {
+        labelBeside(m, m.body.name, avoid, m.body.layer === 'craft' ? STYLE.craftLabel : STYLE.smallLabel);
+      }
+    }
+    placed.push(...avoid.filter((b) => !b.disc && !placed.includes(b)));
+  }
+
+  function importance(body) {
+    return (body.radius ?? 0) + (body.name.startsWith('S/') ? 0 : 1);
+  }
+
+  function isChosen(body) {
+    return body.id === selectedBodyId;
+  }
+
+  function tint(body, colour) {
+    return isChosen(body) || body === hovered ? STYLE.bodySelected : colour;
+  }
+
+  // 'Jupiter', then in a quieter voice how many moons are still folded into it.
+  function nameBody(m, collapsed, avoid, colour, force, cx, cy, frame) {
+    const folded = collapsed.get(m.body) ?? 0;
+    const more = folded ? `+${folded} ${folded === 1 ? 'moon' : 'moons'}` : '';
+    const isCentred = force && Math.hypot(m.sx - cx, m.sy - cy) < 3;
+    const w = ctx.measureText(m.body.name).width;
+    if (isCentred) {
+      const below = Math.max(frame.inner ? 26 : frame.box + 4, m.r + 6) + 12;
+      const total = w + (more ? ctx.measureText(` ${more}`).width : 0);
+      const y = cy + below < size.h - 6 ? cy + below : cy + (frame.inner ? 38 : frame.box + 16);
+      drawText(m.body.name, cx - total / 2, y, colour, avoid, 1, 'left', true, w);
+      if (more) drawText(more, cx - total / 2 + w + 4, y, STYLE.moonLabel, avoid, 1, 'left', true);
+      return;
+    }
+    const side = labelBeside(m, m.body.name, avoid, colour, force);
+    if (!side || !more) return;
+    // Beside the name if that is free, under it if not.
+    const font = ctx.font;
+    ctx.font = `11.5px ${FONT_UI}`;
+    const x = side.x + side.w;
+    if (!drawText(more, x + 1, side.y, STYLE.moonLabel, avoid, 0, 'left')) drawText(more, side.x + 2, side.y + 15, STYLE.moonLabel, avoid, 0, 'left');
+    ctx.font = font;
+  }
+
+  // Writes a name next to its symbol where there is room; returns the box it took, or null.
+  function labelBeside(m, text, avoid, colour, force = false) {
+    const w = ctx.measureText(text).width;
+    const wide = m.body.id === 'saturn' ? m.r * 2.3 : m.r;
+    if (m.r > Math.min(size.w, size.h) / 2) return null; // the disc fills the view
+    const gap = wide + 5;
+    const spots = [
+      [m.sx + gap, m.sy + 4, 'left'], [m.sx - gap, m.sy + 4, 'right'],
+      [m.sx, m.sy - m.r - 7, 'center'], [m.sx, m.sy + m.r + 15, 'center'],
+    ];
+    for (const [x, y, align] of spots) {
+      if (drawText(text, x, y, colour, avoid, 1, align, false, w)) return avoid[avoid.length - 1] && { x: avoid[avoid.length - 1].x + 1, y, w: w + 2 };
+    }
+    if (!force) return null;
+    drawText(text, spots[0][0], spots[0][1], colour, avoid, 1, 'left', true, w);
+    return { x: spots[0][0], y: spots[0][1], w: w + 2 };
+  }
+
+  function drawDisc({ body, sx, sy, r }, colour) {
+    ctx.save();
+    if (body.id === 'sun') {
+      const glow = ctx.createRadialGradient(sx, sy, r * 0.6, sx, sy, r * 2.6);
+      glow.addColorStop(0, 'rgba(255, 215, 106, 0.5)');
+      glow.addColorStop(1, 'rgba(255, 215, 106, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(sx, sy, r * 2.6, 0, TAU);
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, TAU);
+    ctx.fillStyle = colour;
+    ctx.fill();
+    if (r > 3.8) {
+      const shade = ctx.createRadialGradient(sx - r * 0.3, sy - r * 0.35, 0, sx, sy, r);
+      shade.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
+      shade.addColorStop(0.55, 'rgba(0, 0, 0, 0)');
+      shade.addColorStop(1, 'rgba(8, 10, 30, 0.5)');
+      ctx.fillStyle = shade;
+      ctx.fill();
+    }
+    ctx.lineWidth = isChosen(body) || body === hovered ? 2 : 1;
+    ctx.strokeStyle = isChosen(body) || body === hovered ? STYLE.bodySelected : 'rgba(8, 13, 36, 0.9)';
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Saturn with its rings: a fixed small emblem from afar, the rings' true tilt and size close up.
+  function drawSaturn(spot, B, R) {
+    const { body, sx, sy, r } = spot;
+    const real = trueRadius(body, R) >= r - 1e-6;
+    const [ra, dec] = RINGS.pole;
+    const u = { x: -Math.sin(ra), y: Math.cos(ra), z: 0 };
+    const w = { x: -Math.sin(dec) * Math.cos(ra), y: -Math.sin(dec) * Math.sin(ra), z: Math.cos(dec) };
+    const k = r / (body.radius ?? 60268);
+    const ring = (km, from, to) => {
+      const pts = [];
+      for (let i = 0; i <= 48; i += 1) {
+        const a = from + ((to - from) * i) / 48;
+        const c = Math.cos(a);
+        const s = Math.sin(a);
+        const d = { x: u.x * c + w.x * s, y: u.y * c + w.y * s, z: u.z * c + w.z * s };
+        const e = d.x * B.e[0] + d.y * B.e[1] + d.z * B.e[2];
+        const n = d.x * B.n[0] + d.y * B.n[1] + d.z * B.n[2];
+        pts.push([sx - e * km * k, sy - n * km * k]);
+      }
+      return pts;
+    };
+    // Which half of the circle lies beyond the planet: where the direction points away from the Earth.
+    const away = Math.atan2(w.x * body.x + w.y * body.y + w.z * body.z, u.x * body.x + u.y * body.y + u.z * body.z);
+    const half = (from) => {
+      if (real) {
+        const outer = ring(RINGS.outer, from, from + Math.PI);
+        const inner = ring(RINGS.inner, from, from + Math.PI).reverse();
+        ctx.beginPath();
+        [...outer, ...inner].forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(226, 205, 156, 0.72)';
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ring((RINGS.outer + RINGS.inner) / 2, from, from + Math.PI).forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+        ctx.lineWidth = 1.7;
+        ctx.strokeStyle = isChosen(body) || body === hovered ? STYLE.bodySelected : '#e7d3a1';
+        ctx.stroke();
+      }
+    };
+    half(away - Math.PI / 2);
+    drawDisc(spot, body.colour);
+    half(away + Math.PI / 2);
+  }
+
+  function drawSmallBody({ body, sx, sy }, B, R) {
+    const colour = tint(body, STYLE.small);
+    ctx.strokeStyle = colour;
+    ctx.fillStyle = colour;
+    ctx.lineWidth = 1.3;
+    let tail = null;
+    if (body.tail) {
+      const p = project(body.tail, B, R);
+      tail = Math.atan2(p.sy - sy, p.sx - sx);
+    }
+    drawSmall(ctx, body.kind, sx, sy, isChosen(body) ? 4.4 : 3.4, tail ?? -0.6);
+  }
+
+  // Stars with planets: a ring with a dot in it, a double ring for two planets or more. There are thousands,
+  // so each kind is one path, and only what is on screen is remembered for the pointer.
+  function drawExo(B, R) {
+    onScreenExo = [];
+    if (!layers.exo || !exo.length) return;
+    const near = Math.min(1, Math.log2(view.zoom + 1) / 5); // finer and fainter on the whole sky
+    const r = 1.1 + 2.3 * near;
+    const dots = new Path2D();
+    const rings = new Path2D();
+    for (const star of exo) {
+      const d = star.x * B.f[0] + star.y * B.f[1] + star.z * B.f[2];
+      if (d <= 0) continue;
+      const p = project(star, B, R);
+      if (!onCanvas(p, 6)) continue;
+      onScreenExo.push({ body: star, sx: p.sx, sy: p.sy, r });
+      dots.moveTo(p.sx + r * 0.55, p.sy);
+      dots.arc(p.sx, p.sy, r * 0.55, 0, TAU);
+      if (near > 0.45) {
+        rings.moveTo(p.sx + r * 1.35, p.sy);
+        rings.arc(p.sx, p.sy, r * 1.35, 0, TAU);
+        if (star.kind === 'system') {
+          rings.moveTo(p.sx + r * 2, p.sy);
+          rings.arc(p.sx, p.sy, r * 2, 0, TAU);
+        }
+      }
+    }
+    ctx.globalAlpha = 0.45 + 0.5 * near;
+    ctx.fillStyle = STYLE.exo;
+    ctx.fill(dots);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = STYLE.exo;
+    ctx.stroke(rings);
+    ctx.globalAlpha = 1;
+    const marked = onScreenExo.find((m) => isChosen(m.body) || m.body === hovered);
+    if (marked) {
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = STYLE.bodySelected;
+      ctx.beginPath();
+      ctx.arc(marked.sx, marked.sy, r * 2 + 1, 0, TAU);
+      ctx.stroke();
+    }
+  }
+
+  function drawExoLabels(placed) {
+    ctx.font = `12px ${FONT_UI}`;
+    const chosen = onScreenExo.find((m) => isChosen(m.body));
+    if (chosen) {
+      const spot = { ...chosen, r: chosen.r * 2 };
+      const cx = size.w / 2;
+      const cy = size.h / 2;
+      if (Math.hypot(spot.sx - cx, spot.sy - cy) < 3) drawText(chosen.body.name, cx, cy + 40, STYLE.bodySelected, placed, 1, 'center', true);
+      else labelBeside(spot, chosen.body.name, placed, STYLE.bodySelected, true);
+    }
+    if (onScreenExo.length > 24 || view.zoom < 6) return;
+    for (const m of onScreenExo) if (m !== chosen) labelBeside({ ...m, r: m.r * 2 }, m.body.name, placed, STYLE.exoLabel);
   }
 
   function placeLabel(m, s, placed, colour, force) {
@@ -1108,8 +1464,7 @@ export function createSkyMap(els, callbacks) {
     const R = radiusPx();
     view.ra = (((view.ra + dx / (R * Math.max(0.08, Math.cos(view.dec)))) % TAU) + TAU) % TAU;
     view.dec = Math.max(-HALF_PI + 1e-6, Math.min(HALF_PI - 1e-6, view.dec + dy / R));
-    selectedId = null;
-    selectedWebbId = null;
+    clearSelection();
     invalidate();
   }
 
@@ -1125,6 +1480,12 @@ export function createSkyMap(els, callbacks) {
       .some(([sx, sy]) => Math.hypot(pos.x - (cx + sx * off), pos.y - (cy + sy * off)) <= 12);
   }
 
+  function clearSelection() {
+    selectedId = null;
+    selectedWebbId = null;
+    selectedBodyId = null;
+  }
+
   // A corner dragged to `pos`: its angular distance from the centre sets the frame's half-diagonal.
   function resizeTo(pos) {
     const R = radiusPx();
@@ -1132,8 +1493,7 @@ export function createSkyMap(els, callbacks) {
     const psi = Math.asin(d / R);
     const f = (2 * Math.atan(Math.tan(psi) / Math.SQRT2)) / DEG;
     fov = Math.max(FOV_MIN, Math.min(FOV_MAX, Number(f.toPrecision(2))));
-    selectedId = null;
-    selectedWebbId = null;
+    clearSelection();
     syncFovControl();
     invalidate();
   }
@@ -1151,7 +1511,27 @@ export function createSkyMap(els, callbacks) {
         bestD = d;
       }
     }
+    // The solar system's objects win a near tie: they are drawn over the rest, and are what moved there.
+    let body = null;
+    let bodyD = reach;
+    for (const m of onScreenBodies) {
+      const d = Math.max(0, Math.hypot(m.sx - pos.x, m.sy - pos.y) - Math.max(0, m.r - 4)) - (m.body.layer === 'planets' ? 2 : 0);
+      if (d <= bodyD) {
+        body = m;
+        bodyD = d;
+      }
+    }
+    if (body && bodyD <= bestD + 3) return body;
     if (best) return best;
+    for (const m of onScreenExo) {
+      const d = Math.hypot(m.sx - pos.x, m.sy - pos.y);
+      if (d <= bodyD) {
+        body = m;
+        bodyD = d;
+      }
+    }
+    // On the whole sky these are a fine dust; there a click must land on one to mean it.
+    if (body && (onScreenExo.length < 400 || bodyD < 4)) return body;
     for (let k = onScreenOutlines.length - 1; k >= 0; k -= 1) {
       const o = onScreenOutlines[k];
       if (o.rings.some((pts) => inside(pts, pos.x, pos.y))) return o;
@@ -1169,6 +1549,10 @@ export function createSkyMap(els, callbacks) {
       chooseWebb(m.webb);
       return;
     }
+    if (m?.body) {
+      callbacks.onPickBody(m.body.id);
+      return;
+    }
     const sky = unproject(pos.x, pos.y);
     if (!sky) return;
     flyTo({ ...sky, zoom: view.zoom });
@@ -1176,8 +1560,8 @@ export function createSkyMap(els, callbacks) {
   }
 
   function choosePreset(preset) {
+    clearSelection();
     selectedId = preset.id;
-    selectedWebbId = null;
     fov = clampFov(preset.fov);
     syncFovControl();
     const sky = toRaDec(preset);
@@ -1188,7 +1572,7 @@ export function createSkyMap(els, callbacks) {
 
   // The frame snaps to the Webb image, which becomes the Custom position.
   function chooseWebb(item) {
-    selectedId = null;
+    clearSelection();
     selectedWebbId = item.id;
     fov = clampFov(item.fov);
     syncFovControl();
@@ -1211,11 +1595,12 @@ export function createSkyMap(els, callbacks) {
   }
 
   function setHovered(m) {
-    const next = m ? (m.preset ?? m.webb) : null;
+    const next = m ? (m.preset ?? m.webb ?? m.body) : null;
     if (next === hovered) return;
     hovered = next;
     if (m) {
-      els.tip.textContent = m.preset ? `${m.preset.label} · ${m.preset.category}` : `${m.webb.name} · ${m.webb.tone.name}`;
+      if (m.body) els.tip.textContent = describeBody(m.body);
+      else els.tip.textContent = m.preset ? `${m.preset.label} · ${m.preset.category}` : `${m.webb.name} · ${m.webb.tone.name}`;
       const at = m.rings ? pointerAt : m;
       els.tip.style.left = `${at.sx}px`;
       els.tip.style.top = `${at.sy}px`;
@@ -1231,14 +1616,12 @@ export function createSkyMap(els, callbacks) {
 
   // The current centre and frame become the form's Custom position.
   function commit() {
-    selectedId = null;
-    selectedWebbId = null;
+    clearSelection();
     commitTarget({ ra: view.ra, dec: view.dec });
   }
 
   function commitTarget({ ra, dec }) {
-    selectedId = null;
-    selectedWebbId = null;
+    clearSelection();
     callbacks.onPick({ ra: ra / DEG, dec: dec / DEG, fov });
     announce({ ra, dec });
   }
@@ -1286,8 +1669,7 @@ export function createSkyMap(els, callbacks) {
     els.fov.step = '1';
     els.fov.addEventListener('input', () => {
       fov = FOV_STEPS[Number(els.fov.value)];
-      selectedId = null;
-      selectedWebbId = null;
+      clearSelection();
       els.fovValue.textContent = formatFov(fov);
       invalidate();
     });
@@ -1436,6 +1818,89 @@ export function drawHexagon(c, x, y, s) {
   c.stroke();
 }
 
+/** A spacecraft's symbol by what it is for. Set the stroke and fill first; about 2s across. */
+export function drawCraft(c, kind, x, y, s) {
+  c.beginPath();
+  switch (kind) {
+    case 'telescope': // a triangle, point up
+      c.moveTo(x, y - s * 1.1);
+      c.lineTo(x + s, y + s * 0.75);
+      c.lineTo(x - s, y + s * 0.75);
+      c.closePath();
+      break;
+    case 'leaving': // chevrons, on the way out
+      c.moveTo(x - s, y - s * 0.9);
+      c.lineTo(x - s * 0.1, y);
+      c.lineTo(x - s, y + s * 0.9);
+      c.moveTo(x + s * 0.1, y - s * 0.9);
+      c.lineTo(x + s, y);
+      c.lineTo(x + s * 0.1, y + s * 0.9);
+      c.stroke();
+      return;
+    case 'sun': // a small disc with rays
+      c.arc(x, y, s * 0.5, 0, TAU);
+      for (let k = 0; k < 8; k += 1) {
+        const a = (Math.PI / 4) * k;
+        c.moveTo(x + Math.cos(a) * s * 0.85, y + Math.sin(a) * s * 0.85);
+        c.lineTo(x + Math.cos(a) * s * 1.25, y + Math.sin(a) * s * 1.25);
+      }
+      break;
+    case 'adrift': // a cross
+      c.moveTo(x - s * 0.7, y - s * 0.7);
+      c.lineTo(x + s * 0.7, y + s * 0.7);
+      c.moveTo(x + s * 0.7, y - s * 0.7);
+      c.lineTo(x - s * 0.7, y + s * 0.7);
+      c.stroke();
+      return;
+    default: // explorers: a kite with solar wings
+      c.moveTo(x - s * 1.25, y);
+      c.lineTo(x + s * 1.25, y);
+      c.rect(x - s * 0.5, y - s * 0.5, s, s);
+  }
+  c.fill();
+  c.stroke();
+}
+
+/** An asteroid, comet, distant world or interstellar visitor. Set the stroke and fill to one colour first. */
+export function drawSmall(c, kind, x, y, s, tail = -0.6) {
+  c.beginPath();
+  switch (kind) {
+    case 'comet':
+      c.arc(x, y, s * 0.62, 0, TAU);
+      c.fill();
+      c.beginPath();
+      for (const spread of [-0.22, 0, 0.22]) {
+        const long = spread ? 2.7 : 3.6;
+        c.moveTo(x + Math.cos(tail) * s, y + Math.sin(tail) * s);
+        c.lineTo(x + Math.cos(tail + spread) * s * long, y + Math.sin(tail + spread) * s * long);
+      }
+      c.lineWidth = 1;
+      c.stroke();
+      break;
+    case 'distant':
+      c.arc(x, y, s * 0.85, 0, TAU);
+      c.stroke();
+      break;
+    case 'interstellar':
+      for (let k = 0; k < 8; k += 1) {
+        const a = (Math.PI / 4) * k - Math.PI / 2;
+        const r = k % 2 ? s * 0.5 : s * 1.5;
+        if (k) c.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+        else c.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+      }
+      c.closePath();
+      c.fill();
+      break;
+    default: // asteroid
+      c.moveTo(x, y - s * 0.95);
+      c.lineTo(x + s * 0.8, y);
+      c.lineTo(x, y + s * 0.95);
+      c.lineTo(x - s * 0.8, y);
+      c.closePath();
+      c.fill();
+  }
+}
+
 function inside(pts, x, y) {
   let hit = false;
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i, i += 1) {
@@ -1478,6 +1943,10 @@ function formatRaLabel(raDeg, step) {
   const h = Math.floor(totalSec / 3600) % 24;
   const m = Math.floor((totalSec % 3600) / 60);
   const s = totalSec % 60;
+  if (step < 1 / 240 - 1e-9) {
+    const tenths = Math.round((raDeg / 15) * 36000);
+    return `${Math.floor(tenths / 36000) % 24}h${String(Math.floor((tenths % 36000) / 600)).padStart(2, '0')}m${((tenths % 600) / 10).toFixed(1).padStart(4, '0')}s`;
+  }
   if (step >= 15) return `${h}h`;
   if (step >= 0.25) return `${h}h${String(m).padStart(2, '0')}m`;
   return `${h}h${String(m).padStart(2, '0')}m${String(s).padStart(2, '0')}s`;
