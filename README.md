@@ -291,6 +291,17 @@ in a dark sky) is not worked out.
   the image bytes; `simbad.js` builds the ADQL and parses TAP JSON; `http.js` is the shared fetch
   plumbing (one 30 s timeout per request; every failure becomes an error naming the service and
   the HTTP status). None of them touches the DOM, so a new provider is a new module, not a UI change.
+- **When hips2fits does not answer**, `cutouts.js` has the same picture drawn in the browser: `hips.js` works out
+  which HEALPix tiles of the survey the field covers, fetches those plain files from the CDS image server and
+  reprojects them pixel by pixel. hips2fits is always asked first; the tiles come in when it fails, or after 5 s of
+  silence (1 s for ten minutes after a failure), and a note above the picture says so. All three surveys, Webb and
+  the two Rubin First Look images are covered. Compared with hips2fits's own cutouts for 15 fields (both poles,
+  RA 0, the edges of the HEALPix caps, 0.05° to 10°, each survey), stars fall within a pixel of the same place,
+  most of it a constant half pixel from how the two define the centre. hips2fits also stretches each picture's contrast; these
+  keep the survey's own colours.
+- **Failures at CDS are said to be CDS's.** An outage there (no answer, a timeout, HTTP 404, 429 or 5xx) is reported
+  as CDS not sending pictures or SIMBAD being down, with what CDS answered and a link to its site; a request CDS
+  refuses, or a device that is offline, has its own message.
 - **Image via `fetch()` + blob URL** rather than a bare `<img src>`: an HTTP error can then be
   reported with its status instead of a silent broken image. The previous blob URL is revoked
   before a new one is assigned.

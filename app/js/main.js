@@ -4,7 +4,8 @@
 // When a Webb (JWST) or Rubin image lies in the field, Explore fetches it as well and shows it first. When the
 // field is framed on a planet, moon or other body NASA has photographed, its photograph comes before those.
 import { loadPresets, DEFAULT_PRESET_ID } from './presets.js';
-import { SURVEYS, DEFAULT_SURVEY, CREDIT as HIPS2FITS_CREDIT, fetchCutout } from './services/hips2fits.js';
+import { SURVEYS, DEFAULT_SURVEY, CREDIT as HIPS2FITS_CREDIT } from './services/hips2fits.js';
+import { getCutout } from './cutouts.js';
 import { coneSearch, fieldCensus } from './services/simbad.js';
 import { createSkyMap } from './skymap.js';
 import {
@@ -27,8 +28,9 @@ const STORAGE_CUSTOM = 'samaa.custom'; // {ra, dec, fov}: the raw strings as typ
 const STORAGE_LAST = 'samaa.lastPreset'; // 'custom' or a preset id; only 'custom' is restored on load
 const STORAGE_MARKS = 'samaa.marks'; // 'off' when the viewer hid the marks drawn over the picture
 const LINK_KEYS = ['ra', 'dec', 'fov', 'hips'];
-// Lengths the scale bar may take, in arcseconds (1″ … 5°); the longest one within a quarter of the field is used.
+const TILES_CREDIT = 'HiPS tiles provided by CDS, drawn in your browser.';
 const MIN_PICTURE_SHARE = 0.005; // a telescope cutout with less of its area drawn holds no picture
+// Lengths the scale bar may take, in arcseconds (1″ … 5°); the longest one within a quarter of the field is used.
 const SCALE_STEPS_ARCSEC = [1, 2, 5, 10, 20, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 18000];
 
 const $ = (selector) => document.querySelector(selector);
@@ -771,12 +773,13 @@ async function loadSurvey(state) {
   const size = surveySize();
   source.size = size;
   try {
-    const blob = await fetchCutout({ hips: survey.id, ra, dec, fov, width: size, height: size });
+    const { blob, instead } = await getCutout({ hips: survey.id, ra, dec, fov, size });
     source.url = keepUrl(blob);
+    source.instead = instead;
     source.status = 'ok';
   } catch (err) {
     source.status = 'error';
-    source.error = `Image error: ${err.message}`;
+    source.error = pictureFailure(err);
   }
   if (shown === state && state.active === 'survey') showSource('survey');
 }
@@ -791,9 +794,10 @@ async function loadPictureImage(state, kind) {
   const t = source.telescope;
   try {
     // Images CDS has no HiPS of are drawn from this site's own tiles; the rest are cut by hips2fits.
-    const blob = source.image.tiles
-      ? await drawFromTiles(source.image.tiles, source.view, PICTURE_SIZE_PX)
+    const { blob, instead } = source.image.tiles
+      ? { blob: await drawFromTiles(source.image.tiles, source.view, PICTURE_SIZE_PX), instead: '' }
       : await fetchPicture(t, source.view);
+    source.instead = instead;
     const result = blob ? await maskPicture(blob, source.picture, source.view) : { share: 0 };
     if (result.share < MIN_PICTURE_SHARE) {
       source.status = 'empty';
@@ -803,7 +807,7 @@ async function loadPictureImage(state, kind) {
     }
   } catch (err) {
     source.status = 'error';
-    source.error = `${t.name} image error: ${err.message}`;
+    source.error = source.image.tiles ? `${t.name} image error: ${err.message}` : pictureFailure(err, `the ${t.name} picture`);
   }
   if (shown !== state) return;
   if (source.status === 'empty') {
@@ -817,7 +821,9 @@ async function loadPictureImage(state, kind) {
     return;
   }
   if (source.status === 'error' && state.active === kind) {
-    state.notice = `${source.error}. Showing the ${state.view.survey.label} survey image instead.`;
+    const instead = `Showing the ${state.view.survey.label} survey picture instead.`;
+    state.notice = typeof source.error === 'string' ? `${source.error}. ${instead}`
+      : { ...source.error, text: `${instead} ${source.error.text}` };
     showSource('survey');
   } else if (state.active === kind) showSource(kind);
   else renderSourceSwitch(state);
@@ -825,7 +831,7 @@ async function loadPictureImage(state, kind) {
 
 // PNG, not JPEG: some pictures carry transparency, which hips2fits's JPEG flattens onto white.
 function fetchPicture(telescope, { ra, dec, fov, rotation = 0 }) {
-  return fetchCutout({ hips: telescope.hips, ra, dec, fov, rotation, width: PICTURE_SIZE_PX, height: PICTURE_SIZE_PX, format: 'png' });
+  return getCutout({ hips: telescope.hips, ra, dec, fov, rotation, size: PICTURE_SIZE_PX, format: 'png' });
 }
 
 function keepUrl(blob) {
@@ -841,7 +847,15 @@ function showSource(kind) {
   if (!source) return;
   state.active = kind;
   renderSourceSwitch(state);
-  ui.imageError.textContent = state.notice;
+  // A picture drawn here because hips2fits failed says so; it is there all the same, so in a calmer tone.
+  if (state.notice || !source.instead) say(ui.imageError, state.notice);
+  else {
+    say(ui.imageError, {
+      title: 'The picture service at CDS is not working properly, so this site drew the picture itself.',
+      text: 'It shows the same sky, from CDS’s own survey tiles; only the contrast differs a little.',
+      detail: `From CDS: ${source.instead}.`,
+    }, 'note');
+  }
   ui.caption.replaceChildren();
   ui.imagePanel.dataset.source = kind;
   clearImage();
@@ -850,8 +864,8 @@ function showSource(kind) {
     return;
   }
   if (source.status === 'error') {
-    setImageStatus('No image');
-    ui.imageError.textContent = source.error;
+    setImageStatus(typeof source.error === 'string' ? 'No image' : 'No picture from CDS');
+    say(ui.imageError, source.error);
     return;
   }
   const { view } = source;
@@ -867,12 +881,12 @@ function showSource(kind) {
     const scale = scaleFor(view.fov);
     showOverlay(scale, view.rotation ?? 0);
     if (source.telescope) renderPictureCaption(source, scale);
-    else renderCaption({ ...view, size: source.size }, scale, state.note);
+    else renderCaption({ ...view, size: source.size }, scale, state.note, source.instead);
   }, (err) => {
     if (shown !== state || state.active !== kind) return;
     clearImage();
     setImageStatus('No image');
-    ui.imageError.textContent = `Image error: ${err.message}`;
+    say(ui.imageError, `Image error: ${err.message}`);
   });
 }
 
@@ -988,7 +1002,7 @@ function orientation(rotation, scale) {
     + `The scale bar is ${scale.label} long.`;
 }
 
-function renderPictureCaption({ telescope, image, picture, view }, scale) {
+function renderPictureCaption({ telescope, image, picture, view, instead }, scale) {
   const { ra, dec, fov, target, rotation = 0 } = view;
   // Where the pixels come from: the CDS HiPS (cut by hips2fits), or this site's own tiles of NOIRLab's image.
   const sourceLine = line('caption-survey', image.tiles
@@ -1012,7 +1026,7 @@ function renderPictureCaption({ telescope, image, picture, view }, scale) {
     line('caption-coords',
       `Centre RA ${deg(ra, 6)}°, Dec ${signedDeg(dec, 6)}° (ICRS) · FoV ${fov}° · ${PICTURE_SIZE_PX} × ${PICTURE_SIZE_PX} px, TAN`),
     line('caption-orient', orientation(rotation, scale)),
-    pictureCreditLine(telescope, picture, image),
+    pictureCreditLine(telescope, picture, image, instead),
   ].filter(Boolean));
 }
 
@@ -1040,8 +1054,10 @@ function renderPhotoCaption({ body, photo, about, view }) {
 
 // "Image weic2219a: NASA, …" with the ID linked to the original's page (ESA/Webb, NOIRLab), which carries
 // the full credit.
-function pictureCreditLine(telescope, picture, image) {
+function pictureCreditLine(telescope, picture, image, instead) {
   const credit = line('caption-credit', '');
+  const taken = instead ? telescope.credit.replace('reprojected by hips2fits', 'reprojected in your browser') : telescope.credit;
+  const service = instead ? TILES_CREDIT : HIPS2FITS_CREDIT;
   const page = telescope.page(picture);
   if (image?.credit && page) {
     // An image from this site's tiles: its own credit, and no hips2fits (it did not cut this picture).
@@ -1055,14 +1071,14 @@ function pictureCreditLine(telescope, picture, image) {
     link.href = page;
     link.rel = 'noopener';
     link.textContent = picture.image;
-    credit.append('Image ', link, `: ${telescope.credit} The full credit is on its ${telescope.pageName} page. ${HIPS2FITS_CREDIT}`);
+    credit.append('Image ', link, `: ${taken} The full credit is on its ${telescope.pageName} page. ${service}`);
   } else {
-    credit.append(`Image: ${telescope.credit} ${telescope.elsewhere} ${HIPS2FITS_CREDIT}`);
+    credit.append(`Image: ${taken} ${telescope.elsewhere} ${service}`);
   }
   return credit;
 }
 
-function renderCaption({ ra, dec, fov, survey, target, size = IMAGE_SIZE_PX }, scale, note = '') {
+function renderCaption({ ra, dec, fov, survey, target, size = IMAGE_SIZE_PX }, scale, note = '', instead = '') {
   const targetLine = line('caption-target', target ? `${target.label} · ` : 'Custom position');
   if (target) {
     const mainId = document.createElement('code');
@@ -1080,7 +1096,7 @@ function renderCaption({ ra, dec, fov, survey, target, size = IMAGE_SIZE_PX }, s
     line('caption-coords',
       `Centre RA ${deg(ra, 6)}°, Dec ${signedDeg(dec, 6)}° (ICRS) · FoV ${fov}° · ${size} × ${size} px, TAN`),
     line('caption-orient', `North is up, east is left. The scale bar is ${scale.label} long.`),
-    line('caption-credit', HIPS2FITS_CREDIT),
+    line('caption-credit', instead ? TILES_CREDIT : HIPS2FITS_CREDIT),
   );
   if (note) ui.caption.prepend(line('caption-note', note));
 }
@@ -1094,16 +1110,61 @@ function line(className, text) {
 
 // ---- catalogue panel ----
 
-// SIMBAD not answering, timing out or failing on its side is an outage, and says so plainly: only the
-// table needs SIMBAD. A request SIMBAD refuses (HTTP 400, with its reason) stays a plain error.
+// Only the table needs SIMBAD.
 function catalogueError(err) {
-  const outage = err?.kind === 'network' || err?.kind === 'timeout'
+  if (!isOutage(err)) return `Catalogue error: ${err?.message ?? err}`;
+  if (navigator.onLine === false) return OFFLINE;
+  return {
+    title: 'SIMBAD is down at CDS. This site is working normally.',
+    text: 'SIMBAD is the CDS catalogue that the object table comes from, so there is no table for now. The pictures do '
+      + 'not depend on it. Explore again later to retry.',
+    detail: `From CDS: ${err.message}.`,
+  };
+}
+
+// ---- failures that are not this site's ----
+
+const OFFLINE = {
+  title: 'This device is offline.',
+  text: 'The pictures and the object table come from CDS over the internet. Explore again once you are connected.',
+};
+
+// CDS not answering, timing out or failing on its side is an outage there, and says so plainly. A request it
+// refuses (HTTP 400, with its reason) is not: that stays a plain error.
+function isOutage(err) {
+  return err?.kind === 'network' || err?.kind === 'timeout'
     || (err?.kind === 'http' && (err.status === 404 || err.status === 429 || err.status >= 500));
-  if (!outage) return `Catalogue error: ${err?.message ?? err}`;
-  const how = err.kind === 'http' ? `HTTP ${err.status}`
-    : err.kind === 'timeout' ? 'it timed out' : 'network error';
-  return `SIMBAD is down: the CDS catalogue service is not answering (${how}), so there is no object `
-    + 'table for now. The pictures do not depend on it. Explore again later to retry.';
+}
+
+function pictureFailure(err, what = 'pictures') {
+  if (!isOutage(err)) return `Image error: ${err.message}`;
+  if (navigator.onLine === false) return OFFLINE;
+  return {
+    title: `CDS is not sending ${what} right now. This site is working normally.`,
+    text: 'The sky pictures come from CDS, the astronomical data centre in Strasbourg, and its image servers are not '
+      + 'answering. Try again in a few minutes.',
+    detail: `From CDS: ${err.message}.`,
+  };
+}
+
+/** Writes a message into an alert: a plain sentence, or { title, text, detail } about CDS, with a link to its site. */
+function say(alert, message, tone = '') {
+  alert.dataset.tone = tone;
+  if (!message || typeof message === 'string') {
+    alert.textContent = message;
+    return;
+  }
+  const title = document.createElement('strong');
+  title.textContent = message.title;
+  alert.replaceChildren(title, ` ${message.text}`);
+  if (!message.detail) return;
+  const detail = line('alert-detail', `${message.detail} `);
+  const link = document.createElement('a');
+  link.href = 'https://cds.unistra.fr/';
+  link.rel = 'noopener';
+  link.textContent = 'News from CDS';
+  detail.append(link);
+  alert.append(' ', detail);
 }
 
 async function showObjects({ ra, dec, radius }) {
@@ -1112,7 +1173,7 @@ async function showObjects({ ra, dec, radius }) {
   renderObjects();
   clearCensus();
   ui.rowCount.textContent = '';
-  ui.tableError.textContent = '';
+  say(ui.tableError, '');
   setTableStatus('Loading SIMBAD objects and field census…');
 
   const cone = { ra, dec, radiusDeg: radius };
@@ -1123,7 +1184,7 @@ async function showObjects({ ra, dec, radius }) {
   if (rows.status === 'rejected') {
     // An upstream failure is an error, never the empty state.
     setTableStatus('');
-    ui.tableError.textContent = catalogueError(rows.reason);
+    say(ui.tableError, catalogueError(rows.reason));
     return;
   }
 
