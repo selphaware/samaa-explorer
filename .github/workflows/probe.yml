@@ -11,12 +11,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
-      - run: |
-          cat > t.mjs <<'X'
-          import { tilesFor, orderFor, tileUrl } from './app/js/hips.js';
-          const F = { 'CDS/P/Rubin/FirstLook': { ra: 270.6, dec: -23.7, fov: 2 }, 'CDS/P/JWST/EPO': { ra: 187.0463, dec: 44.0936, fov: 0.1 }, 'CDS/P/DSS2/color': { ra: 270.6, dec: -23.7, fov: 2 } };
-          const go = async (u) => { const t = performance.now(); try { const r = await fetch(u, { signal: AbortSignal.timeout(60000) }); const b = await r.arrayBuffer(); return [r.status, b.byteLength >> 10, Math.round(performance.now() - t)]; } catch (e) { return [e.name, 0, Math.round(performance.now() - t)]; } };
-          for (const [h, f] of Object.entries(F)) { const o = orderFor(f.fov, 1200, 14); const ns = tilesFor(f, 1200, o).map((t) => t.n);
-            for (const ext of ['', '.webp']) { const t = performance.now(); const r = await Promise.all(ns.map((n) => go(ext ? tileUrl(h, o, n).replace(/\.\w+$/, ext) : tileUrl(h, o, n)))); console.log('T', h, 'order', o, ext || 'default', ns.length, 'tiles', Math.round(performance.now() - t), 'ms total', r.reduce((s, x) => s + x[1], 0), 'KB', JSON.stringify(r)); } }
-          X
-          node t.mjs
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet playwright==1.64.0 pillow numpy && playwright install --with-deps chromium > /dev/null
+      - run: mkdir -p out && REAL=1 python probe/cuttest.py app out 2>/dev/null

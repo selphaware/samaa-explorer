@@ -1,7 +1,7 @@
 // Draws a cutout of a CDS sky survey (HiPS) in the browser, from the survey's own tiles, for when hips2fits,
 // which normally cuts it, does not answer. The tiles are plain files on the CDS image server: 512-pixel pictures
 // of the sky cut up by HEALPix (nested numbering), order K halving the size of a tile each time:
-// <base>/Norder<K>/Dir<floor(n / 10000) * 10000>/Npix<n>.<jpg|png>.
+// <base>/Norder<K>/Dir<floor(n / 10000) * 10000>/Npix<n>.<jpg|png|webp>.
 //
 // The result is what hips2fits returns for the same frame: a square of `size` pixels, gnomonic (TAN) around the
 // frame's centre, north up, turned anticlockwise by frame.rotation degrees. Every pixel's place on the sky is
@@ -19,13 +19,13 @@ const TILES = {
   'CDS/P/PanSTARRS/DR1/color-z-zg-g': { path: 'Pan-STARRS/DR1/color-z-zg-g', order: 11, type: 'jpg' },
   'CDS/P/2MASS/color': { path: '2MASS/Color', order: 9, type: 'jpg', wholeSky: true },
   'CDS/P/JWST/EPO': { path: 'JWST-outreach/CDS_P_JWST_EPO', order: 14, type: 'png' },
-  'CDS/P/Rubin/FirstLook': { path: 'Rubin/CDS_P_Rubin_FirstLook', order: 12, type: 'png' },
+  'CDS/P/Rubin/FirstLook': { path: 'Rubin/CDS_P_Rubin_FirstLook', order: 12, type: 'webp' },
 };
 const TILE = 512;
 const TILE_BITS = 9;
 const COARSER = 1.4; // a tile pixel may be this much larger than a pixel of the picture, to spare tiles
 const MAX_TILES = 60;
-const TILE_TIMEOUT_MS = 20_000;
+const TILE_TIMEOUT_MS = 30_000;
 const ROWS_AT_ONCE = 24; // between breaths, so the page stays responsive while a picture is drawn
 const DEG = Math.PI / 180;
 const FACE = Math.sqrt(4 * Math.PI / 12) / DEG; // degrees across a base face, by its area: 58.6
