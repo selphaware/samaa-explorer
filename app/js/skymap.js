@@ -8,6 +8,8 @@
 // (Webb, like one of its mirror segments) or a circle (Rubin, like its single round mirror).
 // Planets, moons, spacecraft and stars with planets are drawn where solar.js says they are at the moment
 // shown. A planet's moons are counted beside its name until the map is zoomed in far enough to part them.
+// Satellites round the Earth (satellites.js) are drawn as seen from one place, so only those above its
+// horizon, which is drawn as a line; the one chosen stays in the centre while the sky turns behind it.
 
 const DATA_URLS = {
   stars: 'data/sky/stars.json',
@@ -72,7 +74,23 @@ const STYLE = {
   exo: '#a9e37c',
   exoLabel: 'rgba(205, 240, 178, 0.95)',
   bodySelected: '#ffffff',
+  sat: '#7cc7ff',
+  satLabel: 'rgba(178, 222, 255, 0.96)',
+  satTrack: 'rgba(124, 199, 255, 0.55)',
+  horizon: 'rgba(124, 199, 255, 0.42)',
+  horizonLabel: 'rgba(160, 212, 255, 0.85)',
 };
+// How each type of satellite is drawn: colour, size (px) at the widest view, and how much of its trail.
+export const SAT_STYLE = {
+  station: { colour: '#ffffff', size: 4.2, trail: 1 },
+  science: { colour: '#ffd28a', size: 2.5, trail: 0.9 },
+  navigation: { colour: '#8ff0c8', size: 2.2, trail: 0 },
+  internet: { colour: '#c9a8ff', size: 1.5, trail: 0.5 },
+  starlink: { colour: '#7cc7ff', size: 1.4, trail: 0.42 },
+  geo: { colour: '#ff9fb2', size: 1.9, trail: 0 },
+  other: { colour: '#b9c6e4', size: 1.5, trail: 0.5 },
+};
+const SAT_KINDS = ['other', 'starlink', 'internet', 'geo', 'navigation', 'science', 'station']; // drawn in this order
 // The colours of a telescope image's outline, symbol and label.
 const TONE = {
   webb: { line: STYLE.webb, fill: STYLE.webbFill, selected: STYLE.webbSelected, label: STYLE.webbLabel, name: 'Webb image' },
@@ -122,9 +140,16 @@ export function createSkyMap(els, callbacks) {
   let selectedBodyId = null;
   let bodies = []; // solar.js items; their positions change in place as time moves
   let exo = []; // stars with planets
-  const layers = { targets: true, telescopes: true, planets: true, moons: true, small: true, craft: true, exo: true };
+  const layers = { targets: true, telescopes: true, planets: true, moons: true, small: true, craft: true, exo: true, sats: true };
+  let hostsOfRest = new Set(); // the smaller worlds that have moons
+  let types = null; // only these types are shown ('targets:Galaxies', 'moons:jupiter' …); null for all
+  let inView = 0; // how many things of the types shown were drawn in the last frame
   let onScreenBodies = []; // { body, sx, sy, r } for hit-testing, refreshed every frame
   let onScreenExo = [];
+  let sats = null; // satellites.js: { view, item(i), track(item), doc }
+  let horizon = null; // { path, pole, name } of the place satellites are seen from
+  let onScreenSats = { n: 0, i: new Int32Array(0), x: new Float32Array(0), y: new Float32Array(0) };
+  let tracked = null; // the satellite kept in the centre as it moves
   let describeBody = (body) => body.name;
   let onScreenOutlines = []; // { webb, pts: [[sx, sy], …][] } for hit-testing inside an outline
   let size = { w: 0, h: 0, dpr: 1 };
@@ -178,6 +203,7 @@ export function createSkyMap(els, callbacks) {
     setWebb(list) {
       webb = [...list].sort((a, b) => b.fov - a.fov).map((w) => ({
         tone: TONE[w.telescope] ?? TONE.webb,
+        telescope: w.telescope,
         id: w.id,
         name: w.name,
         label: w.named ? w.name : (TONE[w.telescope] ?? TONE.webb).name,
@@ -190,6 +216,7 @@ export function createSkyMap(els, callbacks) {
     /** The solar system's objects (solar.js items) and how to describe one in a tooltip. */
     setBodies(list, describe) {
       bodies = list;
+      hostsOfRest = new Set(list.filter((b) => typeOf(b) === 'moons:rest').map((b) => b.parent));
       if (describe) describeBody = describe;
       invalidate();
     },
@@ -198,11 +225,39 @@ export function createSkyMap(els, callbacks) {
       exo = list;
       invalidate();
     },
-    /** Show or hide a legend's objects: targets, telescopes, planets, moons, small, craft or exo. */
-    setLayer(name, on) {
-      layers[name] = on;
+    /** The satellites (satellites.js), whose `view` is read at every drawing; null for none. */
+    setSatellites(source) {
+      sats = source;
       invalidate();
     },
+    /** The horizon of the place satellites are seen from: the point overhead (unit vector) and its name, or null. */
+    setHorizon(zenith, name = '') {
+      horizon = zenith && { path: greatCircle(zenith, 360), pole: zenith, name };
+    },
+    /** Turn to a point (unit vector) and show the whole sky around it, e.g. straight up. */
+    lookAt([x, y, z]) {
+      const sky = toRaDec({ x, y, z });
+      flyTo({ ...sky, zoom: ZOOM_MIN });
+      commitTarget(sky);
+    },
+    /** Pixels per degree at the centre, and whether satellites are on screen: how often to redraw. */
+    motion() {
+      return { scale: radiusPx() * DEG, moving: active && layers.sats && onScreenSats.n > 0 };
+    },
+    /** Show or hide a legend's objects: targets, telescopes, planets, moons, small, craft, exo or sats. */
+    setLayer(name, on) {
+      layers[name] = on;
+      if (name === 'sats' && !on) tracked = null;
+      invalidate();
+    },
+    /** Show only these types, a Set of 'layer:type' as typeOf() and the legends name them; null shows all. */
+    setTypes(only) {
+      types = only;
+      invalidate();
+    },
+    /** How many objects are drawn at the moment, and the point at the centre (unit vector). */
+    inView: () => inView,
+    centre: () => vector(view.ra, view.dec),
     /** The objects have moved (or been renamed): draw them again. */
     refresh: invalidate,
     /** Only these preset ids stand out (the preset filter's matches); null shows them all. */
@@ -221,6 +276,12 @@ export function createSkyMap(els, callbacks) {
       selectedBodyId = bodyId;
       fov = clampFov(newFov);
       syncFovControl();
+      const satellite = bodyId && sats ? sats.byId(bodyId) : null;
+      if (satellite && satellite === tracked && !animate && !fit && !refit) {
+        invalidate(); // already in the centre, and staying there
+        return;
+      }
+      tracked = satellite;
       const dest = { ra: ra * DEG, dec: dec * DEG };
       const goal = flight ? flight.to : view;
       // `fit` zooms in until the frame is a readable size (never out).
@@ -230,7 +291,7 @@ export function createSkyMap(els, callbacks) {
         invalidate();
         return;
       }
-      if (animate || fit || refit) flyTo({ ...dest, zoom });
+      if (animate || fit || refit) flyTo({ ...dest, zoom, moving: satellite });
       else {
         cancelFlight();
         view.ra = dest.ra;
@@ -495,6 +556,10 @@ export function createSkyMap(els, callbacks) {
     const { w, h, dpr } = size;
     const cx = w / 2;
     const cy = h / 2;
+    if (tracked && !flight && !gesture) {
+      if (tracked.shown) Object.assign(view, toRaDec(tracked));
+      else tracked = null; // it has set
+    }
     const R = radiusPx();
     const B = basis();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -520,6 +585,16 @@ export function createSkyMap(els, callbacks) {
     tracePolyline(eclipticPath, B, R);
     ctx.stroke();
     ctx.setLineDash([]);
+    if (horizon && sats && layers.sats) {
+      ctx.strokeStyle = STYLE.horizon;
+      ctx.setLineDash([2, 4]);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      tracePolyline(horizon.path, B, R);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.lineWidth = 1;
+    }
     ctx.strokeStyle = STYLE.figures;
     ctx.beginPath();
     for (const strip of figures) tracePolyline(strip, B, R);
@@ -549,10 +624,13 @@ export function createSkyMap(els, callbacks) {
     const placed = [{ x: w - 52, y: 0, w: 52, h: 134 }, { x: 0, y: 0, w: Math.min(268, w - 48), h: 50 }];
     const smallWebb = drawWebbOutlines(B, R);
     const frame = drawFrame(R, placed);
+    inView = 0;
     drawExo(B, R);
+    drawSatellites(B, R, placed, frame);
     drawBodies(B, R, placed, frame);
     drawMarkersAndLabels(B, R, placed, frame, smallWebb);
     drawExoLabels(placed);
+    inView += onScreenMarkers.length + onScreenOutlines.length + onScreenExo.length;
     drawConstellationNames(B, R, placed);
     drawGridLabels(B, R, extent, placed);
     updateReadout();
@@ -562,7 +640,7 @@ export function createSkyMap(els, callbacks) {
   // soft), and coarser still while the view is moving. Redrawn only when the view changes.
   function drawMilkyWay(B, R) {
     if (!milkyWay) return;
-    const moving = Boolean(flight || gesture);
+    const moving = Boolean(flight || gesture || tracked);
     const step = moving ? 4 : 2.5;
     const bw = Math.max(8, Math.round((size.w * size.dpr) / step));
     const bh = Math.max(8, Math.round((size.h * size.dpr) / step));
@@ -890,6 +968,7 @@ export function createSkyMap(els, callbacks) {
     const small = [];
     if (!layers.telescopes) return small;
     for (const item of webb) {
+      if (types && !types.has(`telescopes:${item.telescope}`) && item.id !== selectedWebbId) continue;
       const c = project(item, B, R);
       if (!c.front) continue;
       const reachPx = R * Math.sin(item.fov * DEG) + 20;
@@ -939,6 +1018,7 @@ export function createSkyMap(els, callbacks) {
     onScreenMarkers = [];
     const visible = [];
     for (const preset of layers.targets ? presets : []) {
+      if (types && !types.has(`targets:${preset.category}`) && preset.id !== selectedId) continue;
       const p = project(preset, B, R);
       if (!p.front || p.sx < -10 || p.sy < -10 || p.sx > size.w + 10 || p.sy > size.h + 10) continue;
       const matches = !filterIds || filterIds.has(preset.id);
@@ -1004,6 +1084,11 @@ export function createSkyMap(els, callbacks) {
     return 3.4;
   }
 
+  // Whether the legends' switches and the types picked in them let something of this kind be drawn.
+  function shows(layer, kind) {
+    return layers[layer] && (!types || types.has(`${layer}:${kind}`));
+  }
+
   function drawBodies(B, R, placed, frame) {
     onScreenBodies = [];
     // Labels may stand inside a large frame (that is where a planet's moons are), not on its reticle.
@@ -1016,7 +1101,8 @@ export function createSkyMap(els, callbacks) {
     const collapsed = new Map(); // planet → how many of its moons are still too close to it to draw
     const drawn = { small: [], craft: [], moons: [], planets: [] };
     for (const body of bodies) {
-      if (!body.shown || body.at || !layers[body.layer]) continue;
+      if (!body.shown || body.at) continue;
+      if (!showsBody(body)) continue;
       const p = project(body, B, R);
       const spot = { body, sx: p.sx, sy: p.sy, front: p.front, r: symbolRadius(body, R) };
       at.set(body, spot);
@@ -1063,6 +1149,9 @@ export function createSkyMap(els, callbacks) {
     for (const spot of before) drawDisc(spot, spot.body.colour ?? STYLE.moon);
 
     onScreenBodies = [...drawn.small, ...drawn.craft, ...behind, ...before, ...drawn.planets];
+    // Of the types picked: not a planet that is there only for its moons, but the moons still folded into it.
+    inView += onScreenBodies.filter((m) => !types || types.has(typeOf(m.body))).length;
+    for (const [planet, count] of collapsed) if (at.get(planet) && onCanvas(at.get(planet), 10)) inView += count;
 
     // Names, the most looked-for first, each where there is still room; none across a disc.
     for (const m of [...drawn.planets, ...drawn.moons.filter((x) => x.body.radius)]) {
@@ -1090,6 +1179,14 @@ export function createSkyMap(els, callbacks) {
       }
     }
     placed.push(...avoid.filter((b) => !b.disc && !placed.includes(b)));
+  }
+
+  // The chosen object is always drawn; so is a planet whose moons were picked, for them to be moons of something.
+  function showsBody(body) {
+    const type = typeOf(body);
+    if (layers[body.layer] && (!types || types.has(type) || isChosen(body))) return true;
+    if (!types || !layers.moons || body.layer === 'moons') return false;
+    return types.has(`moons:${body.id}`) || (types.has('moons:rest') && hostsOfRest.has(body));
   }
 
   function importance(body) {
@@ -1233,11 +1330,145 @@ export function createSkyMap(els, callbacks) {
     drawSmall(ctx, body.kind, sx, sy, isChosen(body) ? 4.4 : 3.4, tail ?? -0.6);
   }
 
+  // Satellites: dots by type, each with a short trail pointing back the way it came, so they cannot be taken
+  // for stars. Up to 17,000 (all of them, from the centre of the Earth), so one path per type.
+  function drawSatellites(B, R, placed, frame) {
+    onScreenSats.n = 0;
+    if (!sats || !layers.sats) return;
+    const v = sats.view;
+    if (onScreenSats.i.length < v.count) {
+      onScreenSats = { n: 0, i: new Int32Array(v.index.length), x: new Float32Array(v.index.length), y: new Float32Array(v.index.length) };
+    }
+    if (horizon) nameHorizon(B, R, placed);
+    const kinds = sats.doc.kinds;
+    const wanted = kinds.map((k) => shows('sats', k));
+    const chosen = selectedBodyId ? sats.byId(selectedBodyId) : null;
+    const grow = Math.min(2.2, 1 + 0.32 * Math.log2(view.zoom)) * (types ? 1.4 : 1); // picked out, they are what is looked for
+    const crowded = v.count > 4000 && view.zoom < 3; // all of them on the wide sky: finer, and without trails
+    const dots = kinds.map(() => new Path2D());
+    const trails = kinds.map(() => new Path2D());
+    const half = kinds.map((k) => (SAT_STYLE[k].size * grow * (crowded ? 0.62 : 1)) / 2);
+    const [f0, f1, f2] = B.f;
+    const [e0, e1, e2] = B.e;
+    const [n0, n1, n2] = B.n;
+    const cx = size.w / 2;
+    const cy = size.h / 2;
+    let n = 0;
+    for (let c = 0; c < v.count; c += 1) {
+      if (!wanted[v.kind[c]] && v.index[c] !== chosen?.index) continue;
+      const x = v.x[c];
+      const y = v.y[c];
+      const z = v.z[c];
+      if (x * f0 + y * f1 + z * f2 <= 0) continue;
+      const sx = cx - (x * e0 + y * e1 + z * e2) * R;
+      const sy = cy - (x * n0 + y * n1 + z * n2) * R;
+      if (sx < -20 || sy < -20 || sx > size.w + 20 || sy > size.h + 20) continue;
+      const k = v.kind[c];
+      const h = half[k];
+      dots[k].rect(sx - h, sy - h, h * 2, h * 2);
+      onScreenSats.i[n] = v.index[c];
+      onScreenSats.x[n] = sx;
+      onScreenSats.y[n] = sy;
+      n += 1;
+      if (!crowded && SAT_STYLE[kinds[k]].trail) {
+        const tx = cx - (v.tx[c] * e0 + v.ty[c] * e1 + v.tz[c] * e2) * R;
+        const ty = cy - (v.tx[c] * n0 + v.ty[c] * n1 + v.tz[c] * n2) * R;
+        const long = Math.hypot(tx - sx, ty - sy);
+        if (long < 1) continue;
+        const k2 = Math.min(1, 26 / long);
+        trails[k].moveTo(sx, sy);
+        trails[k].lineTo(sx + (tx - sx) * k2, sy + (ty - sy) * k2);
+      }
+    }
+    onScreenSats.n = n;
+    inView += n;
+    if (chosen?.shown) drawTrack(chosen, B, R);
+    ctx.lineWidth = Math.min(1.6, 0.8 * grow);
+    for (const name of SAT_KINDS) {
+      const k = kinds.indexOf(name);
+      if (k < 0) continue;
+      ctx.strokeStyle = SAT_STYLE[name].colour;
+      ctx.globalAlpha = SAT_STYLE[name].trail * 0.6;
+      ctx.stroke(trails[k]);
+      ctx.globalAlpha = name === 'starlink' || name === 'other' ? 0.8 : 1;
+      ctx.fillStyle = SAT_STYLE[name].colour;
+      ctx.fill(dots[k]);
+    }
+    ctx.globalAlpha = 1;
+    nameSatellites(chosen, kinds, placed, frame);
+  }
+
+  function nameSatellites(chosen, kinds, placed, frame) {
+    const cx = size.w / 2;
+    const cy = size.h / 2;
+    const avoid = placed.filter((b) => b !== frame.area);
+    if (!frame.inner) avoid.push(frame.area);
+    const ring = (sx, sy) => {
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = STYLE.bodySelected;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 7, 0, TAU);
+      ctx.stroke();
+    };
+    const few = onScreenSats.n <= 45 && view.zoom > 4;
+    for (let k = 0; k < onScreenSats.n; k += 1) {
+      const i = onScreenSats.i[k];
+      const kind = kinds[sats.doc.kind[i]];
+      const isIt = chosen && chosen.index === i;
+      if (!isIt && hovered?.index !== i && kind !== 'station' && !few) continue;
+      const item = sats.item(i);
+      const spot = { body: item, sx: onScreenSats.x[k], sy: onScreenSats.y[k], r: 4 };
+      if (isIt || hovered === item) ring(spot.sx, spot.sy);
+      if (isIt && Math.hypot(spot.sx - cx, spot.sy - cy) < 3) {
+        ctx.font = `600 12.5px ${FONT_UI}`;
+        drawText(item.name, cx, cy + (frame.inner ? 38 : frame.box + 16), STYLE.bodySelected, avoid, 1, 'center', true);
+      } else if (isIt || ((few || kind === 'station') && !item.with)) {
+        ctx.font = `${isIt || kind === 'station' ? '600 12.5px' : '12px'} ${FONT_UI}`;
+        labelBeside(spot, item.name, avoid, isIt ? STYLE.bodySelected : kind === 'station' ? '#ffffff' : STYLE.satLabel, Boolean(isIt));
+      }
+    }
+    placed.push(...avoid.filter((b) => !placed.includes(b)));
+  }
+
+  // The chosen satellite's way across the sky, before and after this moment.
+  function drawTrack(item, B, R) {
+    ctx.strokeStyle = STYLE.satTrack;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    let run = [];
+    const flush = () => {
+      if (run.length > 6) tracePolyline(new Float32Array(run), B, R);
+      run = [];
+    };
+    for (const p of sats.track(item)) {
+      if (p) run.push(p.x, p.y, p.z);
+      else flush();
+    }
+    flush();
+    ctx.stroke();
+  }
+
+  // The horizon's name, where the line comes closest to the middle of the view.
+  function nameHorizon(B, R, placed) {
+    const [px, py, pz] = horizon.pole;
+    const [x, y, z] = B.f;
+    const d = x * px + y * py + z * pz;
+    const m = Math.sqrt(Math.max(1e-9, 1 - d * d));
+    const p = project({ x: (x - d * px) / m, y: (y - d * py) / m, z: (z - d * pz) / m }, B, R);
+    if (!onCanvas(p, -30)) return;
+    ctx.font = `12px ${FONT_UI}`;
+    const below = d < 0;
+    drawText(`Horizon at ${horizon.name}${below ? ' (you are looking below it)' : ''}`, p.sx, p.sy + (p.sy > size.h / 2 ? 16 : -7), STYLE.horizonLabel, placed, 2);
+  }
+
   // Stars with planets: a ring with a dot in it, a double ring for two planets or more. There are thousands,
   // so each kind is one path, and only what is on screen is remembered for the pointer.
   function drawExo(B, R) {
     onScreenExo = [];
-    if (!layers.exo || !exo.length) return;
+    const single = shows('exo', 'star');
+    const several = shows('exo', 'system');
+    const chosenOne = selectedBodyId?.[0] === 'x';
+    if (!exo.length || !(single || several || chosenOne)) return;
     const near = Math.min(1, Math.log2(view.zoom + 1) / 5); // finer and fainter on the whole sky
     const r = 1.1 + 2.3 * near;
     const dots = new Path2D();
@@ -1245,6 +1476,7 @@ export function createSkyMap(els, callbacks) {
     for (const star of exo) {
       const d = star.x * B.f[0] + star.y * B.f[1] + star.z * B.f[2];
       if (d <= 0) continue;
+      if (!(star.kind === 'system' ? several : single) && !isChosen(star)) continue;
       const p = project(star, B, R);
       if (!onCanvas(p, 6)) continue;
       onScreenExo.push({ body: star, sx: p.sx, sy: p.sy, r });
@@ -1481,6 +1713,7 @@ export function createSkyMap(els, callbacks) {
   }
 
   function clearSelection() {
+    tracked = null;
     selectedId = null;
     selectedWebbId = null;
     selectedBodyId = null;
@@ -1521,8 +1754,12 @@ export function createSkyMap(els, callbacks) {
         bodyD = d;
       }
     }
+    // Stations before all else; the other satellites after planets and presets, which they would bury.
+    const sat = satelliteAt(pos, reach);
+    if (sat?.body.kind === 'station') return sat;
     if (body && bodyD <= bestD + 3) return body;
     if (best) return best;
+    if (sat) return sat;
     for (const m of onScreenExo) {
       const d = Math.hypot(m.sx - pos.x, m.sy - pos.y);
       if (d <= bodyD) {
@@ -1537,6 +1774,20 @@ export function createSkyMap(els, callbacks) {
       if (o.rings.some((pts) => inside(pts, pos.x, pos.y))) return o;
     }
     return null;
+  }
+
+  function satelliteAt(pos, reach) {
+    let best = -1;
+    let bestD = Math.min(reach, 12);
+    for (let k = 0; k < onScreenSats.n; k += 1) {
+      const d = Math.hypot(onScreenSats.x[k] - pos.x, onScreenSats.y[k] - pos.y)
+        - (sats.doc.kinds[sats.doc.kind[onScreenSats.i[k]]] === 'station' ? 4 : 0);
+      if (d < bestD) {
+        best = k;
+        bestD = d;
+      }
+    }
+    return best < 0 ? null : { body: sats.item(onScreenSats.i[best]), sx: onScreenSats.x[best], sy: onScreenSats.y[best], r: 4 };
   }
 
   function tap(pos, pointerType) {
@@ -1709,6 +1960,7 @@ export function createSkyMap(els, callbacks) {
     const duration = fixedDuration ?? Math.min(1400, 450 + (theta / DEG) * 6 + Math.abs(Math.log(dest.zoom / from.zoom)) * 90);
     const pa = vector(from.ra, from.dec);
     const pb = vector(dest.ra, dest.dec);
+    const target = to.moving; // a satellite: it will have moved on by the time the map gets there
     const sinT = Math.sin(theta);
     const lz0 = Math.log(from.zoom);
     const lz1 = Math.log(dest.zoom);
@@ -1732,7 +1984,13 @@ export function createSkyMap(els, callbacks) {
       } else {
         const a = Math.sin((1 - k) * theta) / sinT;
         const b = Math.sin(k * theta) / sinT;
-        const rd = toRaDec({ x: a * pa.x + b * pb.x, y: a * pa.y + b * pb.y, z: a * pa.z + b * pb.z });
+        let p = { x: a * pa.x + b * pb.x, y: a * pa.y + b * pb.y, z: a * pa.z + b * pb.z };
+        if (target?.shown) {
+          p = { x: p.x + (target.x - pb.x) * k, y: p.y + (target.y - pb.y) * k, z: p.z + (target.z - pb.z) * k };
+          const m = Math.hypot(p.x, p.y, p.z);
+          p = { x: p.x / m, y: p.y / m, z: p.z / m };
+        }
+        const rd = toRaDec(p);
         view.ra = rd.ra;
         view.dec = rd.dec;
       }
@@ -1740,7 +1998,7 @@ export function createSkyMap(els, callbacks) {
       if (t < 1) {
         flight.raf = requestAnimationFrame(step);
       } else {
-        Object.assign(view, dest);
+        Object.assign(view, dest, target?.shown ? toRaDec(target) : {});
         flight = null;
       }
       invalidate();
@@ -1755,6 +2013,14 @@ export function createSkyMap(els, callbacks) {
     }
   }
 }
+
+/** The legend type of one of solar.js's or satellites.js's objects: 'planets:dwarf', 'moons:jupiter', 'sats:geo' … */
+export function typeOf(item) {
+  if (item.layer !== 'moons') return `${item.layer}:${item.kind}`;
+  if (!item.parent) return 'moons:own';
+  return MOON_HOSTS.has(item.parent.id) ? `moons:${item.parent.id}` : 'moons:rest';
+}
+const MOON_HOSTS = new Set(['mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto']);
 
 // ---- symbols (shared with the legend) ----
 

@@ -49,6 +49,7 @@
   --craft: #ff9d7a;
   --small: #c6b18c;
   --exo: #a9e37c;
+  --sat: #7cc7ff;
   --error: #ffb9ab;
   --error-bg: #3a1624;
   --error-rule: #7d3243;
@@ -885,6 +886,37 @@ input[aria-invalid="true"] {
   transform: translate(calc(-100% - 14px), -50%);
 }
 
+/* On the map while only some types are shown; pressed, everything is back. */
+.skymap-filter {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  max-width: calc(100% - 20px);
+  min-height: 30px;
+  padding: 4px 11px;
+  border: 1px solid var(--gold-dim);
+  border-radius: 15px;
+  background: rgba(8, 13, 36, 0.92);
+  color: var(--gold-bright);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.skymap-filter:hover {
+  border-color: var(--gold);
+  color: var(--vellum);
+}
+
+.skymap-filter[hidden] {
+  display: none;
+}
+
+.map-key:empty {
+  display: none;
+}
+
 .skymap-note {
   position: absolute;
   right: 12px;
@@ -1017,7 +1049,21 @@ input[aria-invalid="true"] {
   gap: 6px;
 }
 
+.sky-from {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.sky-from label {
+  color: var(--planet);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
 .sky-time button,
+.sky-time select,
 .sky-time input {
   height: 34px;
   border: 1px solid var(--rule-strong);
@@ -1042,6 +1088,17 @@ input[aria-invalid="true"] {
   border-color: var(--gold);
   background: var(--raised);
   color: var(--gold-bright);
+}
+
+.sky-time select {
+  width: 12.2rem;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.sky-time button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .sky-time input {
@@ -1150,6 +1207,7 @@ input[aria-invalid="true"] {
 .legend-group[data-layer="moons"] { --tone: var(--moon); }
 .legend-group[data-layer="craft"] { --tone: var(--craft); }
 .legend-group[data-layer="small"] { --tone: var(--small); }
+.legend-group[data-layer="sats"] { --tone: var(--sat); }
 .legend-group[data-layer="exo"] { --tone: var(--exo); }
 .legend-group[data-layer="telescopes"] { --tone: var(--webb); }
 
@@ -1157,7 +1215,7 @@ input[aria-invalid="true"] {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 14px;
+  gap: 5px 7px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1175,29 +1233,108 @@ input[aria-invalid="true"] {
   min-height: 26px;
 }
 
-.legend-group li button {
+/* A type is a pill that can be pressed: then only the pressed ones are on the map. */
+.legend-type {
   display: flex;
   align-items: center;
   gap: 4px;
   min-height: 26px;
-  margin-left: -3px;
-  padding: 0 3px 0 0;
-  border: 0;
+  padding: 0 10px 0 5px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
   background: none;
   color: inherit;
   font: inherit;
   cursor: pointer;
 }
 
-.legend-group li button:hover {
+.legend-type:hover {
+  border-color: var(--tone, var(--gold));
+  color: var(--vellum);
+}
+
+.legend-type[aria-pressed="true"] {
+  border-color: var(--tone, var(--gold));
+  background: color-mix(in srgb, var(--tone, var(--gold)) 22%, var(--night));
+  color: var(--vellum);
+}
+
+.skymap-legend[data-filtered="true"] .legend-type[aria-pressed="false"] {
+  opacity: 0.55;
+}
+
+.skymap-legend[data-filtered="true"] .legend-type[aria-pressed="false"]:hover,
+.skymap-legend[data-filtered="true"] .legend-type[aria-pressed="false"]:focus-visible {
+  opacity: 1;
+}
+
+.legend-group .legend-go {
+  display: block;
+  flex: 1 1 100%;
+  min-height: 0;
+  padding: 2px 0 1px 4px;
+  line-height: 1.7;
+}
+
+.legend-go button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--vellum);
+  font: inherit;
+  cursor: pointer;
+}
+
+.legend-go button:hover {
   color: var(--gold-bright);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
-.legend-sub {
-  margin: 0 2px 0 4px;
+.legend-help {
+  margin: 8px 0;
+  color: var(--muted);
+}
+
+.legend-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  position: sticky; /* in reach while the legends are on the screen, wherever the type was picked */
+  bottom: 8px;
+  margin: 9px 0 0;
+  padding: 7px 10px;
+  border: 1px solid var(--gold-dim);
+  border-radius: 3px;
+  background: var(--lapis);
+  color: var(--gold-bright);
+  font-size: 13px;
+}
+
+.legend-filter[hidden] {
+  display: none;
+}
+
+.legend-filter-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.legend-filter button {
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 3px;
+  background: var(--raised);
   color: var(--vellum);
+  font: inherit;
+  cursor: pointer;
+}
+
+.legend-filter button:hover {
+  border-color: var(--gold);
 }
 
 .legend-n {
@@ -1236,6 +1373,7 @@ input[aria-invalid="true"] {
   position: absolute;
   top: 10px;
   left: 10px;
+  z-index: 1; /* its list over the filter's button */
   width: min(250px, calc(100% - 66px));
 }
 
@@ -1594,8 +1732,23 @@ input[aria-invalid="true"] {
     gap: 28px 36px;
   }
 
-  .table-panel {
+  .table-panel,
+  .map-key {
     grid-column: 1 / -1;
+  }
+
+  /* The legends run across the page in two columns, so all of them are in sight just below the map. */
+  .map-key .legend-groups {
+    columns: 2;
+    column-gap: 36px;
+  }
+
+  .map-key .legend-group {
+    break-inside: avoid;
+  }
+
+  #legend-filter-map {
+    display: none; /* the map is just above */
   }
 
   .image-figure {
@@ -1802,9 +1955,18 @@ input[aria-invalid="true"] {
     margin-left: 0;
   }
 
-  .legend-group li,
-  .legend-group li button {
-    min-height: 34px;
+  .legend-type {
+    min-height: 36px;
+    padding-right: 13px;
+    border-radius: 18px;
+  }
+
+  .legend-group .legend-go {
+    line-height: 2.3;
+  }
+
+  .legend-filter button {
+    height: 40px;
   }
 
   .object-finder input,
@@ -1817,8 +1979,15 @@ input[aria-invalid="true"] {
     height: 42px;
   }
 
-  .sky-time-set {
+  .sky-time-set,
+  .sky-from {
     flex: 1 1 100%;
+  }
+
+  .sky-time select {
+    flex: 1 1 9rem;
+    width: auto;
+    height: 42px;
   }
 
   .sky-time button {

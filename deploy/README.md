@@ -62,7 +62,11 @@ also be run by hand with the AWS CLI signed in (`--dry-run` lists what would go 
 E:\CODE\samaa-explorer\.venv\Scripts\python.exe deploy\publish.py
 ```
 
-Caching: `index.html` is revalidated on every visit; CSS, JS and `presets.json` are kept for at
+Two files belong to a schedule, not to a publish: `.github/workflows/live-data.yml` signs in as the same role
+and puts fresh satellite orbits (every six hours) and spacecraft tracks (weekly) at `data/sky/satellites.json`
+and `data/sky/craft.json`. `publish.py` uploads the empty copies in the repository only if the bucket has none.
+
+Caching: the two scheduled files are kept for half an hour; `index.html` is revalidated on every visit; CSS, JS and `presets.json` are kept for at
 most five minutes; fonts and images for 30 days.
 
 ## Change the infrastructure

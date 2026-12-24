@@ -87,6 +87,19 @@ Positions of the Sun, planets, dwarf planets, moons, selected asteroids and come
 fitted by tools/solar/build.py on 24 December 2026. "miss" is the largest difference from JPL's positions,
 in arcseconds as seen from the Earth.
 
+craft.json
+The spacecraft tracks JPL publishes only weeks or months ahead, collected again every Monday on the live site
+by .github/workflows/live-data.yml. The copy in the repository is empty.
+
+satellites.json
+Orbits of the active satellites (GP elements of the US Space Force's public catalogue), from CelesTrak
+(https://celestrak.org/), collected every six hours on the live site by tools/live/satellites.py. The copy in the
+repository is empty. Names of the two space stations and the science satellites are spelled out by that script.
+
+js/vendor/satellite
+Parts of satellite.js 7.2.0 (https://github.com/shashwatak/satellite-js), unmodified, MIT licence (LICENSE.txt
+there), which computes where a satellite is from its orbit.
+
 exoplanets.json
 Stars with confirmed planets: table pscomppars of the NASA Exoplanet Archive
 (https://exoplanetarchive.ipac.caltech.edu/), read 24 December 2026. This research has made use of the NASA

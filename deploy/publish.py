@@ -5,7 +5,8 @@ Standard library only; it drives the AWS CLI (`aws`), which must be installed an
 the account that owns the site. Three steps:
 
   1. upload every file under app/ to the site bucket, each with a pinned Content-Type and
-     Cache-Control (see RULES);
+     Cache-Control (see RULES), except the LIVE_FILES the site already has: the copies in the repository
+     are only empty starting points, and .github/workflows/live-data.yml keeps the real ones fresh;
   2. delete objects in the bucket that no longer exist under app/, except under tiles/, which holds the
      image tiles uploaded by .github/workflows/rubin-tiles.yml (tools/rubin_tiles.py), not by this script;
   3. invalidate the CloudFront cache so the new files are served straight away.
@@ -26,6 +27,7 @@ APP = Path(__file__).resolve().parent.parent / "app"
 STACK = "samaa-selpha"
 REGION = "eu-west-2"
 KEPT_PREFIXES = ("tiles/",)  # written by tools/rubin_tiles.py; never deleted here
+LIVE_FILES = ("data/sky/satellites.json", "data/sky/craft.json")  # written by tools/live/upload.py; never replaced here
 
 # extension -> (Content-Type, Cache-Control)
 # The page and its modules are not fingerprinted, so they are kept fresh: the HTML is revalidated
@@ -75,16 +77,20 @@ def main(argv: list[str]) -> int:
     out = {o["OutputKey"]: o["OutputValue"] for o in outputs}
     bucket, distribution = out["BucketName"], out["DistributionId"]
 
-    for path, key, content_type, cache in files:
-        aws("s3", "cp", str(path), f"s3://{bucket}/{key}", "--content-type", content_type,
-            "--cache-control", cache, "--only-show-errors")
-        print(f"uploaded {key}")
-
     listed = json.loads(aws("s3api", "list-objects-v2", "--bucket", bucket, "--query", "Contents[].Key",
                             "--output", "json", capture=True) or "null") or []
     if any(key.startswith(KEPT_PREFIXES) for _, key, _, _ in files):
         sys.exit(f"app/ must not hold files under {KEPT_PREFIXES}: that part of the bucket belongs to the tiling workflow")
-    listed = [key for key in listed if not key.startswith(KEPT_PREFIXES)]
+
+    for path, key, content_type, cache in files:
+        if key in LIVE_FILES and key in listed:
+            print(f"kept     {key} (the scheduled job's copy)")
+            continue
+        aws("s3", "cp", str(path), f"s3://{bucket}/{key}", "--content-type", content_type,
+            "--cache-control", cache, "--only-show-errors")
+        print(f"uploaded {key}")
+
+    listed = [key for key in listed if not key.startswith(KEPT_PREFIXES) and key not in LIVE_FILES]
     for stale in sorted(set(listed) - {key for _, key, _, _ in files}):
         aws("s3", "rm", f"s3://{bucket}/{stale}", "--only-show-errors")
         print(f"removed  {stale}")

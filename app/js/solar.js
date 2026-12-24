@@ -1,13 +1,15 @@
 // Where the planets, moons and spacecraft are at any moment, and the stars known to have planets.
 // The positions come from NASA/JPL Horizons, collected ahead of time by tools/solar/build.py into two
 // small files: this module only evaluates them, and never calls JPL. Directions are ICRF, as seen from the
-// centre of the Earth, with the light's travel time included, so they match the map and the survey images.
+// centre of the Earth or from a place on it, with the light's travel time included, so they match the map
+// and the survey images.
 // No DOM.
 
 const FILES = {
   solar: 'data/sky/solar.json',
   moons: 'data/sky/moons.json',
   exoplanets: 'data/sky/exoplanets.json',
+  craft: 'data/sky/craft.json',
 };
 export const KM_PER_AU = 149597870.7;
 const KM_PER_LIGHT_DAY = 299792.458 * 86400;
@@ -27,6 +29,11 @@ export async function loadSolar() {
 
 export async function loadMoons() {
   return getJson(FILES.moons);
+}
+
+/** Spacecraft tracks collected again since solar.json was made (weekly, on the live site), or none. */
+export async function loadFreshCraft() {
+  return getJson(FILES.craft);
 }
 
 /** [{ id, name, ra, dec, ly, mag, planets: [{ name, days, earthRadii, earthMasses, year }] }], degrees. */
@@ -91,14 +98,26 @@ export function createSolarSky(doc) {
       }
       if (more.collected < collected) collected = more.collected;
     },
-    /** Move everything to where it is at `ms` (Unix milliseconds). */
-    update(ms) {
+    /** Later tracks for spacecraft already here: JPL publishes some only weeks ahead. */
+    renewCraft(fresh) {
+      if (fresh.epoch !== epoch) return;
+      for (const { id, pieces, until } of fresh.spacecraft ?? []) {
+        const craft = byId.get(id);
+        if (craft?.pieces && pieces) Object.assign(craft, { pieces, until });
+      }
+    },
+    /**
+     * Move everything to where it is at `ms` (Unix milliseconds), seen from `observer`: a place's position
+     * from the Earth's centre (km, J2000), or null for the centre itself. It moves the Moon by up to 1°.
+     */
+    update(ms, observer = null) {
       const t = ms / 86400000 + UNIX_EPOCH_JD + TDB_AHEAD_DAYS - epoch;
       for (const item of items) if (item.pieces) place(item, piecewise(item.pieces, t));
       for (const item of items) {
         if (item.parent) placeMoon(item, t);
         else if (item.at) place(item, item.at.shown ? km(item.at) : null);
       }
+      if (observer) for (const item of items) if (item.shown) place(item, km(item).map((v, k) => v - observer[k]));
       const sun = byId.get('sun');
       if (sun?.shown) for (const item of items) if (item.kind === 'comet' && item.shown) item.tail = tailPoint(item, sun);
     },

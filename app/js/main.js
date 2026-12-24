@@ -73,6 +73,7 @@ const ui = {
   imageTools: $('#image-panel .image-tools'),
   skymapHelp: $('#skymap-tools .skymap-help'),
   skymapLegend: $('#skymap-legend'),
+  mapKey: $('#map-key'),
   skymapLive: $('#skymap-live'),
   mapFigure: $('#map-figure'),
   mapFrame: $('#map-frame'),
@@ -592,11 +593,19 @@ function startObjects() {
     search: $('#object-search'),
     results: $('#object-results'),
     legend: $('#skymap-legend'),
+    filter: $('#legend-filter'),
+    filterText: $('#legend-filter-text'),
+    filterList: $('#legend-filter-list'),
+    filterClear: $('#legend-filter-clear'),
+    filterMap: $('#legend-filter-map'),
+    filterChip: $('#skymap-filter'),
     now: $('#time-now'),
     back: $('#time-back'),
     on: $('#time-on'),
     at: $('#time-at'),
     timeNote: $('#sky-time-note'),
+    from: $('#sky-from'),
+    up: $('#look-up'),
     hint: $('#body-hint'),
   }, skymap, {
     onPick: (values, { keepZoom }) => frameObject(values, { animate: true, refit: !keepZoom }),
@@ -646,7 +655,8 @@ function placeLayout() {
   if (sideBySide) {
     ui.mapFigure.prepend(ui.skymapTools);
     ui.mapFrame.append(ui.skymapBox);
-    ui.mapNotes.append(ui.skyTime, ui.skymapLegend, ui.skymapHelp);
+    ui.mapNotes.append(ui.skyTime, ui.skymapHelp);
+    ui.mapKey.append(ui.skymapLegend);
     ui.mapPanel.hidden = false;
     ui.mapPanel.dataset.placed = 'true';
     document.body.dataset.layout = 'side-by-side';
@@ -733,8 +743,11 @@ async function showImages(view) {
   // A photograph of the object itself, if the field is framed on one that has been photographed.
   const about = view.body ? objects.pictureOf(view.body) : null;
   if (about?.photo) sources.photo = { kind: 'photo', status: 'ok', url: about.photo.url, photo: about.photo, body: view.body, about, view };
-  const active = sources.photo ? 'photo' : found.length ? found[0].t.kind : 'survey';
-  const state = { view, sources, active, notice: '', note: about && !about.photo ? skyBehind(view.body) : '' };
+  // A telescope image the field happens to take in comes first, but not when the field was put around
+  // something passing in front of it.
+  const passing = Boolean(view.body) && view.body.layer !== 'exo';
+  const active = sources.photo ? 'photo' : found.length && !passing ? found[0].t.kind : 'survey';
+  const state = { view, sources, active, notice: '', note: about && !about.photo ? skyBehind(view.body, about) : '' };
   shown = state;
   ui.sourceSurvey.textContent = view.survey.label;
   ui.imagePanel.setAttribute('aria-busy', 'true');
@@ -746,7 +759,8 @@ async function showImages(view) {
 }
 
 // Said under the survey picture when the field is framed on something it cannot show.
-function skyBehind(body) {
+function skyBehind(body, about) {
+  if (body.layer === 'sats') return `The sky behind ${about.name}, as seen from ${about.from}, at the moment you pressed Explore. It moves on within seconds, and the survey took this picture years ago.`;
   if (body.layer === 'exo') return `The sky around ${body.name}. Its planets are too faint and too close to it to be seen in a picture like this.`;
   return `The sky where ${body.name} was when you pressed Explore. The survey took this picture years ago, so ${body.name} is not in it.`;
 }
@@ -1019,7 +1033,7 @@ function renderPhotoCaption({ body, photo, about, view }) {
     line('caption-target', body.name),
     line('caption-field', about.facts),
     line('caption-survey', `A NASA photograph of ${photographed(body)}, not a view of it ${about.when}.`),
-    line('caption-coords', `On the sky at RA ${deg(view.ra, 5)}°, Dec ${signedDeg(view.dec, 5)}° (ICRS), as seen from the centre of the Earth`),
+    line('caption-coords', `On the sky at RA ${deg(view.ra, 5)}°, Dec ${signedDeg(view.dec, 5)}° (ICRS), as seen from ${about.from}`),
     credit,
   );
 }

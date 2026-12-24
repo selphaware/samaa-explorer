@@ -10,6 +10,11 @@ Archive (table pscomppars). Nothing here is hand-typed except the lists of what 
 Every fitted position is compared with JPL's; the largest miss of each object is kept in the files as
 `miss` (arcseconds as seen from the Earth) and printed. `check` writes positions JPL gives for moments
 the fits never saw, for testing the page itself.
+
+    python tools/solar/build.py OUT craft
+
+collects again only the spacecraft whose published tracks end inside the span, into craft.json: missions
+publish them a few weeks or months ahead. .github/workflows/live-data.yml runs it every week.
 """
 import base64
 import csv
@@ -145,9 +150,11 @@ def collect_bodies():
     return out
 
 
-def collect_spacecraft():
+def collect_spacecraft(only=None):
     out = []
     for row in rows_of('spacecraft.csv'):
+        if only is not None and row['id'] not in only:
+            continue
         craft = {'id': row['id'], 'name': row['name'], 'kind': row['kind'], 'launched': int(row['launched'])}
         if row['also']:
             craft['also'] = row['also']
@@ -314,6 +321,15 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     today = datetime.date.today().isoformat()
     head = {'collected': today, 'source': 'NASA/JPL Horizons', 'epoch': T0, 'span': SPAN}
+
+    if parts == {'craft'}:
+        with open(HERE.parents[1] / 'app/data/sky/solar.json', encoding='utf-8') as f:
+            short = {c['id'] for c in json.load(f)['spacecraft'] if c.get('until')}
+        found = collect_spacecraft(short)
+        keep = [{k: c[k] for k in ('id', 'pieces', 'until', 'miss') if k in c} for c in found]
+        (out / 'craft.json').write_text(json.dumps({**head, 'spacecraft': keep}, separators=(',', ':')) + '\n', encoding='utf-8')
+        print(f'{len(keep)} of {len(short)} spacecraft collected again')
+        return
 
     def write(name, doc):
         text = json.dumps(doc, separators=(',', ':'), ensure_ascii=False)
