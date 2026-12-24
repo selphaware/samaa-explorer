@@ -374,6 +374,29 @@ input[aria-invalid="true"] {
   display: none;
 }
 
+.alert strong {
+  display: block;
+  font-size: 15px;
+}
+
+.alert-detail {
+  display: block;
+  margin-top: 5px;
+  font-size: 12.5px;
+  opacity: 0.85;
+}
+
+.alert a {
+  color: inherit;
+}
+
+/* Something went wrong, but what was asked for is there all the same. */
+.alert[data-tone="note"] {
+  border-color: var(--gold-dim);
+  background: var(--lapis);
+  color: var(--gold-bright);
+}
+
 /* ---- workspace ---- */
 
 .workspace {
