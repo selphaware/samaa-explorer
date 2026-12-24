@@ -74,7 +74,7 @@ every lookup.
 
 The image panel opens on a **Sky map** tab (`app/js/skymap.js`). From 1100 px wide the map has its
 own column instead, in one row with the picture: its controls (FoV, **Explore this field**, centre,
-the Webb list) on top of it, level with the picture's buttons, and its help and legend below. The
+the Webb list) on top of it, level with the picture's buttons, its help below it and the legends below both. The
 SIMBAD table sits below them at every width, so the plates can be as large as the window's height
 allows, and the survey cutout is fetched at the size the picture is shown (800 to 1600 px). The map is the celestial sphere drawn on a
 canvas as seen from inside, north up and east left like the cutouts, with Hipparcos stars to
@@ -190,6 +190,7 @@ shows or hides it (remembered per browser):
 | Planets | the Sun, the eight planets less the Earth, and the five dwarf planets |
 | Moons | every moon JPL publishes positions for: the Moon, those of Mars, Jupiter, Saturn, Uranus, Neptune and Pluto, and five of smaller worlds |
 | Spacecraft | space telescopes, planet and asteroid explorers, craft leaving the solar system, Sun and solar-wind watchers, spent rocket stages; landers and orbiters are found at their planet |
+| Satellites | every active satellite CelesTrak lists, about 17,000 (see the next section) |
 | Asteroids and comets | a chosen list (`tools/solar/bodies.csv`), not the million-odd known |
 | Stars with planets | every host star in the NASA Exoplanet Archive |
 
@@ -198,12 +199,17 @@ until the map is close enough to part them. **Find** on the map takes any name (
 galaxy or a telescope image too). Under the map, **Now** follows the clock; a date can be chosen instead,
 inside the span the data covers.
 
+**Showing only some types.** Every type in a legend is a button. Press one and the map shows only that type;
+press more and they are added, press again and one is taken out, across all the legends (Galaxies with Webb
+images, say). While a filter is on, a line under the legends counts what is in view and can list it, and a
+button on the map shows everything again. The object chosen stays on the map whatever is filtered. The filter
+is not remembered; the switches are.
+
 **Where positions come from.** `tools/solar/build.py` asks JPL Horizons, once, for everything between
 1 December 2026 and 1 January 2030, and writes it as Chebyshev pieces (planets, spacecraft, far-out moons) or
 fitted precessing ellipses (close-in moons): `app/data/sky/solar.json` and `moons.json`. `app/js/solar.js`
-evaluates them in the browser, so the page never calls JPL. Directions are ICRF, from the centre of the Earth,
-with light time included. The Moon can appear up to 1° away from there for a real observer; nothing else is
-near enough for that to show at the map's scale.
+evaluates them in the browser, so the page never calls JPL. Directions are ICRF, with light time included,
+seen from the place chosen under the map (below); for the Moon that matters by up to 1°.
 
 **How it is checked.** Every fit is compared with JPL's own positions when it is made, and the run also collects
 positions at random moments the fits never saw (`check.json`, in the run's artifact). Compared with what the
@@ -212,9 +218,8 @@ about 3″. For a few minutes around a close flyby of the Earth a spacecraft can
 of error looks larger from nearby); `miss` in the file gives each object's worst case.
 
 **Limits worth knowing.** JPL publishes some spacecraft tracks only a few weeks or months ahead; past that the
-craft leaves the map and the finder says when its track ended. JPL has no current position for Saturn's moon
-Daphnis, so it is missing. Satellites in Earth orbit (Hubble, the space station, Starlink) are not here: where
-they appear depends on where you stand.
+craft leaves the map and the finder says when its track ended. A job collects those tracks again every Monday
+(next section). JPL has no current position for Saturn's moon Daphnis, so it is missing.
 
 To refresh the data, run the **Collect solar-system positions** workflow, download its `solar-data` artifact and
 commit `solar.json`, `moons.json` and `exoplanets.json` in a pull request. To extend the span, change `T0` and
@@ -224,8 +229,50 @@ commit `solar.json`, `moons.json` and `exoplanets.json` in a pull request. To ex
 survey picture of the sky behind it is one click away. The list is `tools/photos/photos.csv` (NASA image
 numbers); the **Fetch planet and moon photographs** workflow downloads and crops them.
 
+## Satellites
+
+**Seen from.** A satellite's place among the stars depends on where you stand, so the map has a place: London
+unless you choose otherwise, your own location (the browser asks first; it is rounded to about a kilometre and
+stays in that browser), or the centre of the Earth, from where every satellite is in the sky at once. From a
+place on the ground only what is above its horizon is drawn, with the horizon as a dashed line; **Look straight
+up** turns the map to the point overhead. Planets and the Moon use the same place.
+
+**Following one.** Choosing a satellite frames it and the map moves with it. If it is below the horizon the page
+says when its next good pass begins, how high it gets and where. The survey pictures cannot show a satellite,
+only the sky behind it, and the caption says so.
+
+**Where orbits come from.** `.github/workflows/live-data.yml` runs every six hours: `tools/live/satellites.py`
+makes one request to [CelesTrak](https://celestrak.org/) for the active satellites, and `tools/live/upload.py`
+checks the result and puts it on the site as `data/sky/satellites.json`. Every Monday the same workflow collects
+again the spacecraft tracks JPL publishes only a little way ahead (`data/sky/craft.json`). Neither changes this
+repository: the two files here are **empty starting points**, so a local copy of the page says that no orbits
+have been collected. For real ones locally, run
+
+```
+python tools/live/satellites.py app/data/sky/satellites.json    # at most once every two hours; do not commit it
+```
+
+GitHub stops scheduled workflows in a public repository after 60 days without activity; **Enable workflow** on
+its page in the Actions tab starts it again.
+
+**How positions are computed.** `app/js/satellites.js` runs SGP4, the model these orbits are made for, from an
+unmodified copy of the needed parts of [satellite.js](https://github.com/shashwatak/satellite-js) 7.2.0
+(`app/js/vendor/satellite/`, MIT licence). SGP4 for 17,000 satellites takes too long for every frame, so each one
+is computed every so often and moved along its orbit in between, never more than 2″ from the exact answer.
+
+**How it is checked.** `tools/live/satellites.py --check` also asks JPL Horizons, which follows about twenty
+of these satellites independently, where they are over the next day. The page agreed to within 0.1 km in distance
+and 0.007° in direction (0.015° for Chandra), most of that being JPL's correction for the Earth's motion.
+
+**Limits worth knowing.** An orbit is good for about a week, so satellites are only shown within a week of the
+last collection; the legend says when they are not. Dead satellites, rocket stages and debris are not included,
+and classified satellites are not published. Whether you could see one with your own eyes (it has to be sunlit,
+in a dark sky) is not worked out.
+
 ## Acknowledgements
 
+- Satellite orbits: CelesTrak (Dr. T.S. Kelso), from the public catalogue of the US Space Force. Positions:
+  satellite.js by Shashwat Kandadai and contributors (MIT licence).
 - This research made use of hips2fits, a service provided by CDS.
 - This research has made use of the SIMBAD database, operated at CDS, Strasbourg, France
   (Wenger et al. 2000, A&AS 143, 9).

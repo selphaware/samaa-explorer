@@ -143,11 +143,12 @@
                 </button>
               </div>
               <div id="object-finder" class="object-finder">
-                <input id="object-search" type="search" role="combobox" placeholder="Find Jupiter, Voyager 1…"
-                       aria-label="Find a planet, moon, spacecraft, star or galaxy on the map" aria-autocomplete="list"
+                <input id="object-search" type="search" role="combobox" placeholder="Find Jupiter, ISS, Voyager 1…"
+                       aria-label="Find a planet, moon, spacecraft, satellite, star or galaxy on the map" aria-autocomplete="list"
                        aria-expanded="false" aria-controls="object-results" autocomplete="off" spellcheck="false" enterkeyhint="go">
                 <ul id="object-results" class="object-results" role="listbox" aria-label="Objects found" hidden></ul>
               </div>
+              <button type="button" id="skymap-filter" class="skymap-filter" title="Show everything again" hidden></button>
               <p id="skymap-tip" class="skymap-tip" hidden></p>
               <p id="skymap-note" class="skymap-note" hidden></p>
             </div>
@@ -170,61 +171,87 @@
               <span class="help-fine">Drag to turn the sky and scroll to zoom. Click a symbol or a Webb or Rubin outline to go there; zoom in on a planet to part its moons. Drag a corner of the frame to resize it.</span>
               <span class="help-touch">Drag to turn the sky and pinch to zoom. Tap a symbol or a Webb or Rubin outline to go there; zoom in on a planet to part its moons.</span>
             </p>
-            <div id="sky-time" class="sky-time" role="group" aria-label="Date and time of the planets and moons shown">
-              <span class="sky-time-label">Planets and moons at</span>
+            <div id="sky-time" class="sky-time" role="group" aria-label="Date, time and place of the sky shown">
+              <span class="sky-time-label">The sky at</span>
               <span class="sky-time-set">
                 <button type="button" id="time-now" aria-pressed="true">Now</button>
                 <button type="button" id="time-back" aria-label="One day earlier">−1 day</button>
                 <input id="time-at" type="datetime-local" aria-label="Date and time">
                 <button type="button" id="time-on" aria-label="One day later">+1 day</button>
               </span>
+              <span class="sky-from">
+                <label for="sky-from">from</label>
+                <select id="sky-from" autocomplete="off">
+                  <option value="london">London</option>
+                  <option value="here">my location</option>
+                  <option value="centre">the centre of the Earth</option>
+                </select>
+                <button type="button" id="look-up" title="Turn the map to the point overhead">Look straight up</button>
+              </span>
               <span id="sky-time-note" class="sky-time-note"></span>
             </div>
             <div id="skymap-legend" class="skymap-legend" role="group" aria-label="What the map shows">
-              <section class="legend-group" data-layer="planets">
-                <label class="legend-switch"><input type="checkbox" role="switch" checked><span class="legend-title">Planets</span></label>
-                <ul aria-label="Planets"></ul>
-              </section>
-              <section class="legend-group" data-layer="moons">
-                <label class="legend-switch"><input type="checkbox" role="switch" checked><span class="legend-title">Moons</span><span class="legend-count"></span></label>
-                <ul aria-label="Moons"></ul>
-              </section>
-              <section class="legend-group" data-layer="craft">
-                <label class="legend-switch"><input type="checkbox" role="switch" checked><span class="legend-title">Spacecraft</span></label>
-                <ul aria-label="Spacecraft"></ul>
-              </section>
-              <section class="legend-group" data-layer="small">
-                <label class="legend-switch"><input type="checkbox" role="switch" checked><span class="legend-title">Asteroids and comets</span></label>
-                <ul aria-label="Asteroids and comets"></ul>
-              </section>
-              <section class="legend-group" data-layer="exo">
-                <label class="legend-switch"><input type="checkbox" role="switch" checked><span class="legend-title">Stars with planets</span><span class="legend-count"></span></label>
-                <ul aria-label="Stars with planets"></ul>
-              </section>
-              <section class="legend-group" data-layer="targets">
-                <label class="legend-switch"><input type="checkbox" role="switch" checked><span class="legend-title">Deep sky</span></label>
-                <ul aria-label="Deep sky">
-                  <li><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><ellipse cx="8" cy="8" rx="6" ry="2.75" transform="rotate(-28.6 8 8)"/></svg>Galaxies</li>
-                  <li><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="3.75" y="3.75" width="8.5" height="8.5"/></svg>Nebulae</li>
-                  <li><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5" stroke-dasharray="1.6 1.9"/></svg>Star clusters</li>
-                  <li><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M10.5 8h4.25M5.5 8H1.25M8 10.5v4.25M8 5.5V1.25"/></svg>Stars</li>
-                  <li><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="3.25" y="3.25" width="9.5" height="9.5" stroke-dasharray="2.2 2"/></svg>Deep fields</li>
-                  <li><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 1.75L14.25 8L8 14.25L1.75 8Z"/></svg>Exotic &amp; high-energy</li>
-                </ul>
-              </section>
-              <section class="legend-group" data-layer="telescopes">
-                <label class="legend-switch"><input type="checkbox" role="switch" checked><span class="legend-title">Telescope images</span></label>
-                <ul aria-label="Telescope images">
-                  <li class="legend-webb"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M14.2 8L11.1 13.37H4.9L1.8 8L4.9 2.63H11.1Z"/></svg>Webb images</li>
-                  <li class="legend-rubin"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.6"/></svg>Rubin images</li>
-                </ul>
-              </section>
+              <p class="legend-help">Pick one or more types to show only those. The switches hide a whole group.</p>
+              <div class="legend-groups">
+                <section class="legend-group" data-layer="planets">
+                  <label class="legend-switch"><input type="checkbox" role="switch" checked><span class="legend-title">Planets</span></label>
+                  <ul aria-label="Planets"></ul>
+                </section>
+                <section class="legend-group" data-layer="moons">
+                  <label class="legend-switch"><input type="checkbox" role="switch" checked><span class="legend-title">Moons</span><span class="legend-count"></span></label>
+                  <ul aria-label="Moons"></ul>
+                </section>
+                <section class="legend-group" data-layer="craft">
+                  <label class="legend-switch"><input type="checkbox" role="switch" checked><span class="legend-title">Spacecraft</span></label>
+                  <ul aria-label="Spacecraft"></ul>
+                </section>
+                <section class="legend-group" data-layer="sats">
+                  <label class="legend-switch"><input type="checkbox" role="switch" checked><span class="legend-title">Satellites</span><span class="legend-count">Loading…</span></label>
+                  <ul aria-label="Satellites"></ul>
+                </section>
+                <section class="legend-group" data-layer="small">
+                  <label class="legend-switch"><input type="checkbox" role="switch" checked><span class="legend-title">Asteroids and comets</span></label>
+                  <ul aria-label="Asteroids and comets"></ul>
+                </section>
+                <section class="legend-group" data-layer="exo">
+                  <label class="legend-switch"><input type="checkbox" role="switch" checked><span class="legend-title">Stars with planets</span><span class="legend-count"></span></label>
+                  <ul aria-label="Stars with planets"></ul>
+                </section>
+                <section class="legend-group" data-layer="targets">
+                  <label class="legend-switch"><input type="checkbox" role="switch" checked><span class="legend-title">Deep sky</span></label>
+                  <ul aria-label="Deep sky">
+                    <li data-type="targets:Galaxies"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><ellipse cx="8" cy="8" rx="6" ry="2.75" transform="rotate(-28.6 8 8)"/></svg>Galaxies</li>
+                    <li data-type="targets:Nebulae"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="3.75" y="3.75" width="8.5" height="8.5"/></svg>Nebulae</li>
+                    <li data-type="targets:Star clusters"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5" stroke-dasharray="1.6 1.9"/></svg>Star clusters</li>
+                    <li data-type="targets:Stars"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M10.5 8h4.25M5.5 8H1.25M8 10.5v4.25M8 5.5V1.25"/></svg>Stars</li>
+                    <li data-type="targets:Deep fields"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="3.25" y="3.25" width="9.5" height="9.5" stroke-dasharray="2.2 2"/></svg>Deep fields</li>
+                    <li data-type="targets:Exotic &amp; high-energy"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 1.75L14.25 8L8 14.25L1.75 8Z"/></svg>Exotic &amp; high-energy</li>
+                  </ul>
+                </section>
+                <section class="legend-group" data-layer="telescopes">
+                  <label class="legend-switch"><input type="checkbox" role="switch" checked><span class="legend-title">Telescope images</span></label>
+                  <ul aria-label="Telescope images">
+                    <li class="legend-webb" data-type="telescopes:webb"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M14.2 8L11.1 13.37H4.9L1.8 8L4.9 2.63H11.1Z"/></svg>Webb images</li>
+                    <li class="legend-rubin" data-type="telescopes:rubin"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.6"/></svg>Rubin images</li>
+                  </ul>
+                </section>
+              </div>
+              <div id="legend-filter" class="legend-filter" hidden>
+                <span id="legend-filter-text" role="status"></span>
+                <span class="legend-filter-buttons">
+                  <button type="button" id="legend-filter-map">See the map</button>
+                  <button type="button" id="legend-filter-list">List them</button>
+                  <button type="button" id="legend-filter-clear">Show everything</button>
+                </span>
+              </div>
             </div>
             <p id="skymap-live" class="visually-hidden" aria-live="polite"></p>
           </div>
           <div id="image-caption" class="caption"></div>
         </figure>
       </section>
+
+      <div id="map-key" class="map-key"></div>
 
       <section id="table-panel" class="panel table-panel" aria-labelledby="table-heading">
         <div class="panel-head">
@@ -266,7 +293,7 @@
       <p>This research has made use of the SIMBAD database, operated at CDS, Strasbourg, France (Wenger et al. 2000, A&amp;AS 143, 9).</p>
       <p>Webb images: NASA, ESA, CSA, STScI, via <a href="https://esawebb.org/images/" rel="noopener">ESA/Webb</a>, under <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">CC BY 4.0</a> (each image’s full credit is on its ESA/Webb page), from the CDS HiPS “JWST Outreach images” (ODbL), snapshot of April 2025. hips2fits crops and reprojects them; where CDS stacked several images on one spot, this page cuts the one it shows to its own corners.</p>
       <p>Rubin images: NSF–DOE Vera C. Rubin Observatory, under <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">CC BY 4.0</a>. Two First Look images of June 2025 (<a href="https://noirlab.edu/public/images/noirlab2521a/" rel="noopener">noirlab2521a</a>, <a href="https://noirlab.edu/public/images/noirlab2521b/" rel="noopener">noirlab2521b</a>; RubinObs/NOIRLab/SLAC/NSF/DOE/AURA) come from the CDS HiPS “Rubin First Look” (ODbL), cropped and reprojected by hips2fits. Three later images, which CDS has no HiPS of, are drawn in your browser from this site’s own copy of NOIRLab’s files: <a href="https://noirlab.edu/public/images/noirlab2616a/" rel="noopener">Ocean of Stars</a> (June 2026), <a href="https://noirlab.edu/public/images/noirlab2618a/" rel="noopener">the COSMOS field</a> (July 2026) and <a href="https://noirlab.edu/public/images/noirlab2625a/" rel="noopener">the Seagull Nebula</a> (October 2026; image processing T.A. Rector, D. de Martin &amp; M. Zamani); NSF–DOE Vera C. Rubin Observatory/NOIRLab/SLAC/AURA.</p>
-      <p>Planets, moons, asteroids, comets and spacecraft: positions from <a href="https://ssd.jpl.nasa.gov/horizons/" rel="noopener">NASA/JPL Horizons</a>, collected ahead of time and computed in your browser. Stars with planets: the <a href="https://exoplanetarchive.ipac.caltech.edu/" rel="noopener">NASA Exoplanet Archive</a>, operated by Caltech under contract with NASA. Photographs of planets and moons: NASA, each credited beneath it; their use here implies no endorsement by NASA.</p>
+      <p>Planets, moons, asteroids, comets and spacecraft: positions from <a href="https://ssd.jpl.nasa.gov/horizons/" rel="noopener">NASA/JPL Horizons</a>, collected ahead of time and computed in your browser. Satellites: orbits from <a href="https://celestrak.org/" rel="noopener">CelesTrak</a>, saved to this site every few hours, positions by <a href="https://github.com/shashwatak/satellite-js" rel="noopener">satellite.js</a> (MIT licence). Stars with planets: the <a href="https://exoplanetarchive.ipac.caltech.edu/" rel="noopener">NASA Exoplanet Archive</a>, operated by Caltech under contract with NASA. Photographs of planets and moons: NASA, each credited beneath it; their use here implies no endorsement by NASA.</p>
       <p>Star chart: Hipparcos stars to magnitude 6, the IAU constellation figures and José R. Vieira’s Milky Way outlines, as prepared by Olaf Frohn for d3-celestial (BSD licence; <a href="data/sky/SOURCES.txt">sources</a>).</p>
       <p class="credits-home">Samaa Explorer is part of the <a href="https://selpha.com/">SelphaWare lab</a>. The <a href="https://github.com/selphaware/samaa-explorer" rel="noopener">source is on GitHub</a>.</p>
     </footer>

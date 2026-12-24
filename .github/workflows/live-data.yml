@@ -1,19 +1,53 @@
-name: Refresh satellite orbits
+name: Refresh satellite orbits and spacecraft tracks
+
+# Keeps two data files on samaa.selpha.com fresh, straight to the site bucket: nothing in this repository
+# changes, and nothing else on the site.
+#   data/sky/satellites.json   every six hours, from CelesTrak (one request; see tools/live/satellites.py)
+#   data/sky/craft.json        every Monday, from NASA/JPL Horizons (tools/solar/build.py craft)
+#
+# GitHub stops scheduled workflows of a public repository after 60 days without a commit. It sends the
+# owner an e-mail first; "Enable workflow" on this workflow's page starts it again. The page itself hides
+# satellites whose orbits are more than a week old and says why, so it is never wrong, only emptier.
+
 on:
   push:
     branches: [satellites]
-    paths: ["tools/live/satellites.py"]
+    paths: [".github/workflows/live-data.yml"]
+
 permissions:
   contents: read
+concurrency:
+  group: live-data
+  cancel-in-progress: false
+
 jobs:
   refresh:
+    if: true
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
+    env:
+      SATELLITES: false
+      SPACECRAFT: true
     steps:
       - uses: actions/checkout@v5
+
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: |
-          python tools/live/satellites.py satellites.json --check satcheck.json
-          for f in satellites.json satcheck.json; do gzip -9c $f | base64 -w 4000 | sed "s/^/FILE|$f|/"; done
+
+      - run: mkdir live
+
+      - name: Satellites, from CelesTrak
+        if: env.SATELLITES == 'true'
+        run: python tools/live/satellites.py live/satellites.json
+
+      - name: Spacecraft, from JPL Horizons
+        if: env.SPACECRAFT == 'true'
+        run: |
+          python -m pip install --quiet numpy==2.5.5 scipy==1.18.1
+          python tools/solar/build.py live craft
+
+      - name: Check the files
+        run: python tools/live/upload.py live --check-only
+
+      - run: python -c "import json;d=json.load(open('live/craft.json'));print([(c['id'],c.get('until'),c['miss']) for c in d['spacecraft']])"

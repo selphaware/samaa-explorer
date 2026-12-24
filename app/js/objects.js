@@ -1,17 +1,21 @@
-// The moving sky and what goes with it: the legends (one per kind of object, each with a switch), the date
-// and time shown, the "Find an object" box on the map, and the sentence about the chosen object under the
-// form. It positions nothing itself: solar.js says where things are, skymap.js draws them, and main.js
-// owns the form (through the callbacks).
+// The moving sky and what goes with it: the legends (one per kind of object, each with a switch, and types
+// that can be picked to show only those), the date
+// and time shown and the place it is seen from, the "Find an object" box on the map, and the sentence about
+// the chosen object under the form. It positions nothing itself: solar.js and satellites.js say where things
+// are, skymap.js draws them, and main.js owns the form (through the callbacks).
 import {
-  loadSolar, loadMoons, loadExoplanets, createSolarSky, toDegrees, separation, distanceText, lightText,
+  loadSolar, loadMoons, loadExoplanets, loadFreshCraft, createSolarSky, toDegrees, separation, distanceText, lightText, unit,
 } from './solar.js';
-import { drawCraft, drawSmall } from './skymap.js';
+import { loadSatellites, createSatelliteSky, observerAt, zenithAt } from './satellites.js';
+import { drawCraft, drawSmall, typeOf, SAT_STYLE } from './skymap.js';
 
 const PHOTOS = 'data/sky/photos.json';
 const STORAGE_LAYERS = 'samaa.layers'; // the legends switched off, comma-separated
+const STORAGE_FROM = 'samaa.from'; // where the sky is seen from: 'centre', or { lat, lon } for a shared location
+const LONDON = { lat: 51.5074, lon: -0.1278, name: 'London' };
 const TICK_MS = 10000; // how often "now" is brought up to date
 const MAX_RESULTS = 8;
-const MAX_LISTED = 80; // when a whole group is asked for from its legend
+const MAX_LISTED = 120; // when a whole group is asked for from its legend
 
 const CRAFT = {
   telescope: { many: 'Space telescopes', one: 'Space telescope' },
@@ -26,6 +30,15 @@ const SMALL = {
   distant: { many: 'Distant icy worlds', one: 'Distant icy world' },
   interstellar: { many: 'Visitors from other stars', one: 'Visitor from another star' },
 };
+const SATS = {
+  station: { many: 'Space stations and their ferries', one: 'Space station' },
+  science: { many: 'Telescopes and science', one: 'Science satellite' },
+  navigation: { many: 'Navigation (GPS, Galileo…)', one: 'Navigation satellite' },
+  starlink: { many: 'Starlink', one: 'Starlink' },
+  internet: { many: 'Other phone and internet networks', one: 'Phone and internet satellite' },
+  geo: { many: 'Geostationary (TV, weather)', one: 'Geostationary satellite' },
+  other: { many: 'Imaging, weather and the rest', one: 'Satellite' },
+};
 const COLOUR = { craft: '#ff9d7a', small: '#c6b18c', exo: '#a9e37c', moon: '#cfd6ea' };
 
 // The field a pick frames, in degrees: enough for a planet's main moons.
@@ -35,7 +48,7 @@ const FIELD = {
 const FIELD_BY_LAYER = { planets: 0.05, small: 0.5, craft: 0.5, exo: 0.1 };
 
 /**
- * els: { search, results, legend, now, back, on, at, timeNote, hint }
+ * els: { search, results, legend, filter, filterText, filterList, filterClear, filterMap, filterChip, now, back, on, at, timeNote, from, up, hint }
  * callbacks:
  *   onPick({ ra, dec, fov }, { keepZoom })  an object was chosen: frame it (degrees, as text for the form)
  *   onMoved({ ra, dec, fov })    the framed object has moved on: follow it quietly
@@ -47,6 +60,11 @@ const FIELD_BY_LAYER = { planets: 0.05, small: 0.5, craft: 0.5, exo: 0.1 };
 export function createObjects(els, skymap, callbacks) {
   let sky = null; // createSolarSky(), once loaded
   let stars = []; // with planets
+  let sats = null; // createSatelliteSky(), once loaded and prepared
+  let satsWanted = null; // the promise of them, once asked for
+  let satNames = null; // lower-case, for the finder
+  let from = readFrom(); // { lat, lon, name }, or null for the centre of the Earth
+  let pass = null; // of the chosen satellite: { item, rises, sets, … }
   let photos = {};
   let live = true;
   let shownAt = Date.now();
@@ -55,13 +73,18 @@ export function createObjects(els, skymap, callbacks) {
   let presets = [];
   let images = [];
   let index = null; // search entries, built when first needed
+  let fromNote = '';
   let options = []; // entries now listed under the box
   let active = -1;
 
+  const picked = new Map(); // legend type → its name: only these are shown; empty shows everything
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
   const off = readLayers();
   for (const name of off) skymap?.setLayer(name, false);
   wireLegend();
+  wireFilter();
   wireTime();
+  wireFrom();
   wireSearch();
   const ready = load();
 
@@ -72,22 +95,25 @@ export function createObjects(els, skymap, callbacks) {
     /** The sentence about the framed object, in #body-hint. */
     describeForm(values) {
       const item = inForm(values);
-      const text = missing || (item ? explain(item) : '');
-      els.hint.textContent = text;
+      const text = item ? explain(item) : missing;
+      missing = ''; // said once: the next thing chosen has its own sentence
+      if (els.hint.textContent !== text) els.hint.textContent = text; // unchanged, it is not read out again
       els.hint.hidden = !text;
     },
     setPresets(list) {
       presets = list;
       index = null;
+      countTypes(list, (p) => `targets:${p.category}`);
     },
     setImages(list) {
       images = list;
       index = null;
+      countTypes(list, (im) => `telescopes:${im.telescope}`);
     },
     /** What the picture panel needs about an object: its photograph (or null) and a line of facts. */
     pictureOf(item) {
       const id = photoId(item);
-      return { photo: id ? { ...photos[id], url: `img/bodies/${id}.jpg` } : null, facts: facts(item), when: whenText() };
+      return { photo: id ? { ...photos[id], url: `img/bodies/${id}.jpg` } : null, name: item.layer === 'sats' ? theSat(item) : item.name, facts: facts(item), when: whenText(), from: from ? from.name : 'the centre of the Earth' };
     },
     pick(id) {
       const item = find(id);
@@ -112,6 +138,10 @@ export function createObjects(els, skymap, callbacks) {
       skymap?.setBodies(sky.items, describe);
       renderLegends();
       setInterval(tick, TICK_MS);
+      loadFreshCraft().then((fresh) => {
+        sky.renewCraft(fresh);
+        moveTo(shownAt);
+      }, () => {}); // the tracks already loaded stand
       document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
     }
     // The moons and the stars with planets are larger files: the planets do not wait for them.
@@ -130,6 +160,41 @@ export function createObjects(els, skymap, callbacks) {
         renderExoLegend(doc);
       }).catch((err) => problem('exo', `The stars with planets could not be loaded: ${err.message}`)),
     ]);
+    if (off.has('sats') || navigator.connection?.saveData) {
+      section('sats').querySelector('.legend-count').textContent = 'Loaded when switched on';
+    } else await wantSatellites();
+  }
+
+  // The largest file, and the only one that needs a library: last, and not at all while its switch is off.
+  function wantSatellites() {
+    satsWanted ??= loadSatellites().then(async (doc) => {
+      if (!doc.id.length) throw new Error('no orbits have been collected here yet');
+      sats = await createSatelliteSky(doc);
+      sats.setPlace(from);
+      moveTo(live ? Date.now() : shownAt);
+      skymap?.setSatellites(sats);
+      renderSatLegend();
+      pulse();
+      setInterval(countSatellites, 5000);
+      // A satellite's frame moves on every second, not every ten: the form keeps up with the map.
+      setInterval(() => {
+        if (live && !document.hidden && chosen?.item.layer === 'sats') follow();
+      }, 1000);
+    }).catch((err) => problem('sats', `Satellites are not shown: ${err.message}`));
+    return satsWanted;
+  }
+
+  // Redraws often enough that the quickest satellite (about a degree a second) moves by a pixel or two.
+  function pulse() {
+    let wait = 1000;
+    if (live && !document.hidden && !off.has('sats')) {
+      shownAt = Date.now();
+      sats.update(shownAt);
+      skymap?.refresh();
+      const { scale, moving } = skymap?.motion() ?? {};
+      if (moving && !calm.matches) wait = Math.max(from ? 33 : 200, Math.min(250, 1000 / scale));
+    }
+    setTimeout(pulse, wait);
   }
 
   async function getPhotos() {
@@ -139,7 +204,7 @@ export function createObjects(els, skymap, callbacks) {
   }
 
   function find(id) {
-    return sky?.byId.get(id) ?? stars.find((s) => s.id === id) ?? null;
+    return sky?.byId.get(id) ?? sats?.byId(id) ?? stars.find((s) => s.id === id) ?? null;
   }
 
   function photoId(item) {
@@ -151,13 +216,16 @@ export function createObjects(els, skymap, callbacks) {
 
   function moveTo(ms) {
     shownAt = ms;
-    sky.update(ms);
+    sky.update(ms, from && observerAt(from, ms));
+    sats?.update(ms);
+    skymap?.setHorizon(from && zenithAt(from, ms), from?.name);
     skymap?.refresh();
+    countSatellites();
     if (live || document.activeElement !== els.at) els.at.value = localText(ms);
     els.now.setAttribute('aria-pressed', String(live));
     const inside = ms >= sky.from && ms <= sky.to;
     els.timeNote.textContent = inside
-      ? (live ? 'Moving live, in your local time.' : 'Your local time. The sky stays at this moment until you press Now.')
+      ? `${live ? 'Moving live, in your local time.' : 'Your local time. The sky stays at this moment until you press Now.'}${fromNote}`
       : `JPL positions here run from ${dateText(sky.from)} to ${dateText(sky.to)}, so the planets and moons are hidden for this date.`;
     els.timeNote.dataset.outside = String(!inside);
   }
@@ -172,6 +240,10 @@ export function createObjects(els, skymap, callbacks) {
   function follow() {
     if (!chosen || chosen.item.layer === 'exo' || !callbacks.mayFollow()) return;
     const at = chosen.item.at ?? chosen.item;
+    if (at.layer === 'sats' && !at.shown && callbacks.isFramed(chosen)) {
+      go(at); // it has set: says when it is back
+      return;
+    }
     if (!at.shown) return;
     const { ra, dec } = toDegrees(at);
     const turn = Math.hypot((((ra - chosen.ra + 540) % 360) - 180) * Math.cos((dec * Math.PI) / 180), dec - chosen.dec);
@@ -198,6 +270,68 @@ export function createObjects(els, skymap, callbacks) {
     });
   }
 
+  // ---- where the sky is seen from ----
+
+  function wireFrom() {
+    els.from.value = from === null ? 'centre' : from.name === LONDON.name ? 'london' : 'here';
+    els.from.addEventListener('change', () => {
+      const { value } = els.from;
+      if (value === 'london') setFrom(LONDON);
+      else if (value === 'centre') setFrom(null);
+      else locate();
+    });
+    els.up.addEventListener('click', () => {
+      if (from) skymap?.lookAt(zenithAt(from, shownAt));
+    });
+    els.up.disabled = !from;
+  }
+
+  function setFrom(place, note = '') {
+    from = place;
+    fromNote = note;
+    els.up.disabled = !place;
+    try {
+      localStorage.setItem(STORAGE_FROM, place === null ? 'centre' : place === LONDON ? '' : JSON.stringify({ lat: place.lat, lon: place.lon }));
+    } catch {
+      // not remembered
+    }
+    sats?.setPlace(place);
+    const framed = chosen && callbacks.isFramed(chosen) ? chosen.item : null;
+    if (sky) moveTo(shownAt);
+    countSatellites();
+    if (framed && framed.layer !== 'exo') go(framed, { keepField: true });
+    else callbacks.onTimeChanged();
+  }
+
+  // The browser asks before sharing a location. It is rounded to about a kilometre and stays in this browser.
+  function locate() {
+    const refused = () => {
+      els.from.value = from === null ? 'centre' : from.name === LONDON.name ? 'london' : 'here';
+      fromNote = ' Your browser did not share a location, so nothing has changed.';
+      if (sky) moveTo(shownAt);
+    };
+    if (!navigator.geolocation) {
+      refused();
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      setFrom({ lat: Number(coords.latitude.toFixed(2)), lon: Number(coords.longitude.toFixed(2)), name: 'your location' },
+        ' Your location stays in this browser.');
+    }, refused, { maximumAge: 3600000, timeout: 15000 });
+  }
+
+  function readFrom() {
+    try {
+      const saved = localStorage.getItem(STORAGE_FROM);
+      if (saved === 'centre') return null;
+      const { lat, lon } = JSON.parse(saved || '{}');
+      if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) return { lat, lon, name: 'your location' };
+    } catch {
+      // nothing usable stored
+    }
+    return LONDON;
+  }
+
   function whenText() {
     return live ? 'now' : `on ${dateText(shownAt)} at ${timeText(shownAt)}`;
   }
@@ -207,6 +341,13 @@ export function createObjects(els, skymap, callbacks) {
   function go(item, { keepField = false } = {}) {
     missing = '';
     const at = item.at ?? item;
+    if (item.layer === 'sats') pass = { item, ...(sats.pass(item, shownAt) ?? { never: true }) };
+    if (item.layer === 'sats' && !item.shown) {
+      chosen = null;
+      missing = notUp(item);
+      callbacks.onTimeChanged(); // shows it under the form
+      return;
+    }
     if (item.layer !== 'exo' && !at.shown) {
       chosen = null;
       const until = item.until != null ? sky.from + item.until * 86400000 : null;
@@ -224,6 +365,7 @@ export function createObjects(els, skymap, callbacks) {
 
   function frame(item, fov) {
     const { ra, dec } = item.layer === 'exo' ? item : toDegrees(item.at ?? item);
+    missing = '';
     chosen = { item, ra: Number(ra.toFixed(5)) % 360, dec: Number(dec.toFixed(5)), fov };
     return { ra: String(chosen.ra), dec: String(chosen.dec), fov: String(fov) };
   }
@@ -235,6 +377,7 @@ export function createObjects(els, skymap, callbacks) {
       const apart = separation(at, at.parent) * 2.4;
       return Number(Math.max(0.01, Math.min(apart > 1.5 ? 0.3 : 1.5, apart)).toPrecision(2));
     }
+    if (at.layer === 'sats') return at.turns > 3 ? 5 : 1; // wide enough to see the stars go by behind it
     return FIELD[at.id] ?? FIELD_BY_LAYER[at.layer] ?? 0.5;
   }
 
@@ -248,6 +391,7 @@ export function createObjects(els, skymap, callbacks) {
   // ---- words ----
 
   function kindText(item) {
+    if (item.layer === 'sats') return item.with ? `With the ${item.with.name}` : SATS[item.kind].one;
     if (item.layer === 'exo') return `${item.planets.length} known ${item.planets.length === 1 ? 'planet' : 'planets'}`;
     if (item.kind === 'surface') return `On ${item.at.name === 'Moon' ? 'the Moon' : item.at.name}`;
     if (item.kind === 'orbiter') return `Orbiting ${item.at.name === 'Moon' ? 'the Moon' : item.at.name}`;
@@ -261,7 +405,49 @@ export function createObjects(els, skymap, callbacks) {
   function farText(item) {
     if (item.layer === 'exo') return item.ly == null ? '' : `${item.ly >= 100 ? Math.round(item.ly).toLocaleString('en-US') : item.ly.toFixed(1)} light-years away`;
     const at = item.at ?? item;
+    if (at.layer === 'sats') return at.shown ? `${heightText(at)} up` : 'below the horizon';
     return at.shown ? `${distanceText(at.dist)} away` : '';
+  }
+
+  function heightText(sat) {
+    const km = sat.above < 2000 ? Math.round(sat.above / 10) * 10 : Math.round(sat.above / 100) * 100;
+    return `${km.toLocaleString('en-US')} km`;
+  }
+
+  // 'at 17:42 in the west'; the day too when it is not that of `near`.
+  function momentText(ms, azimuth, near = shownAt) {
+    const day = new Date(ms).toDateString() === new Date(near).toDateString() ? '' : ` on ${dateText(ms)}`;
+    const way = azimuth == null ? '' : ` in the ${COMPASS[Math.round(azimuth / 45) % 8]}`;
+    return `at ${timeText(ms)}${day}${way}`;
+  }
+
+  function theSat(item) {
+    return `${/^(International|Hubble|Tiangong|Chandra|Fermi|Solar)/.test(item.name) ? 'the ' : ''}${item.name}`;
+  }
+
+  function notUp(item) {
+    if (!sats.usable(shownAt)) {
+      return `${item.name}: the orbits here are only good for about a week around ${dateText(sats.collected)}, so it cannot be placed ${live ? 'now' : 'on this date'}.`;
+    }
+    const start = `${capital(theSat(item))} is below the horizon at ${from.name} ${live ? 'now' : 'then'}.`;
+    const anyway = ' To follow it all the way round, choose “the centre of the Earth” under the map.';
+    if (pass.never) {
+      return `${start} It does not come up there in the next two days${item.turns < 1.1 ? '' : ': its orbit does not reach that far north or south'}.${anyway}`;
+    }
+    const high = `reaches ${Math.round(pass.topHeight)}° ${momentText(pass.top, null, pass.rises)}`;
+    return `${start} ${pass.topHeight < 10 ? 'It only skims the horizon in the next two days: it rises' : 'Next good pass: it rises'} ${momentText(pass.rises, pass.from)}, ${high}${pass.sets ? ` and sets ${momentText(pass.sets, pass.to, pass.rises)}` : ''}.${anyway}`;
+  }
+
+  function explainSat(item) {
+    const docked = item.with ? `${item.name} is docked at, or flying beside, the ${item.with.name}. ` : '';
+    const who = capital(theSat(item));
+    const year = item.launched ? `, launched in ${item.launched},` : '';
+    const moving = item.turns > 3 ? ` It crosses the sky in minutes${live ? ', so the map moves with it' : ''}.` : '';
+    let sets = '';
+    if (from && pass?.item === item && item.turns > 1.1 && pass.sets) sets = ` It sets ${momentText(pass.sets, pass.to)}.`;
+    else if (from && pass?.item === item && !pass.sets && item.turns < 1.1) sets = ' It stays in nearly the same place in your sky all day.';
+    const seen = from ? ` as seen from ${from.name}` : ' as seen from the centre of the Earth';
+    return `${docked}${who}${year} is here ${whenText()}${seen}, about ${heightText(item)} up.${sets}${moving} The survey pictures show only the sky behind it.`;
   }
 
   function describe(item) {
@@ -270,6 +456,7 @@ export function createObjects(els, skymap, callbacks) {
 
   function facts(item) {
     if (item.layer === 'exo') return `${kindText(item)}${item.ly == null ? '' : ` · ${farText(item)}`}`;
+    if (item.layer === 'sats') return `${kindText(item)} · ${heightText(item)} up · ${distanceText(item.dist)} from ${from ? from.name : 'the centre of the Earth'}`;
     const at = item.at ?? item;
     const parts = [kindText(item), farText(item), `its light takes ${lightText(at.dist)} to reach us`];
     if (at.radius && (at.radius / at.dist) * 206265 * 2 >= 0.1) {
@@ -280,6 +467,7 @@ export function createObjects(els, skymap, callbacks) {
   }
 
   function explain(item) {
+    if (item.layer === 'sats') return explainSat(item);
     if (item.layer === 'exo') {
       const n = item.planets.length;
       const names = n <= 8 ? ` (${item.planets.map((p) => p.name.replace(`${item.name} `, '')).join(', ')})` : '';
@@ -291,7 +479,7 @@ export function createObjects(els, skymap, callbacks) {
     const what = item.at ? `${item.name}, launched in ${item.launched}, is ${item.kind === 'surface' ? 'on' : 'in orbit around'} ${name.replace('The', 'the')}. ` : '';
     const who = item.kind === 'moon' && item.parent ? `${name}, a moon of ${item.parent.name},` : name;
     const place = `${who} is here ${whenText()}, ${distanceText(at.dist)} away.`;
-    const parallax = at.id === 'moon' ? ' That is as seen from the centre of the Earth: from where you stand it can be up to 1° from here.' : '';
+    const parallax = at.id === 'moon' ? ` That is as seen from ${from ? from.name : 'the centre of the Earth'}: from elsewhere it can be up to ${from ? 2 : 1}° from here.` : '';
     const picture = photoId(item)
       ? ' Explore shows a NASA photo of it. The survey pictures were taken years ago, so it is not in them.'
       : ' The survey pictures were taken years ago, so they show only the sky behind it.';
@@ -310,6 +498,8 @@ export function createObjects(els, skymap, callbacks) {
     li.className = 'legend-problem';
     li.textContent = text;
     list.replaceChildren(li);
+    const count = section(layer).querySelector('.legend-count');
+    if (count) count.textContent = '';
   }
 
   function wireLegend() {
@@ -323,9 +513,14 @@ export function createObjects(els, skymap, callbacks) {
 
   function setLayer(layer, on) {
     if (on) off.delete(layer);
-    else off.add(layer);
+    else {
+      off.add(layer);
+      for (const type of [...picked.keys()]) if (type.startsWith(`${layer}:`)) picked.delete(type);
+      applyFilter();
+    }
     section(layer).querySelector('input').checked = on;
     skymap?.setLayer(layer, on);
+    if (layer === 'sats' && on) wantSatellites();
     markOff();
     try {
       localStorage.setItem(STORAGE_LAYERS, [...off].join(','));
@@ -336,6 +531,104 @@ export function createObjects(els, skymap, callbacks) {
 
   function markOff() {
     for (const el of els.legend.querySelectorAll('[data-layer]')) el.dataset.off = String(off.has(el.dataset.layer));
+  }
+
+  // ---- picking types ----
+
+  function wireFilter() {
+    // The deep-sky and telescope types are in the page itself; the other legends are filled in from the data.
+    for (const li of els.legend.querySelectorAll('li[data-type]')) {
+      const button = document.createElement('button');
+      button.append(...li.childNodes);
+      typeButton(button, li.dataset.type, button.textContent.trim());
+      li.append(button);
+    }
+    for (const button of [els.filterClear, els.filterChip]) {
+      button.addEventListener('click', () => {
+        picked.clear();
+        applyFilter();
+      });
+    }
+    els.filterMap.addEventListener('click', () => {
+      els.search.parentElement.parentElement.scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' });
+    });
+    els.filterList.addEventListener('click', listPicked);
+    setInterval(() => { if (picked.size && !document.hidden) sayFilter(); }, 1000);
+  }
+
+  // Numbers for the types whose names are in the page itself.
+  function countTypes(list, typeFor) {
+    const counts = new Map();
+    for (const it of list) counts.set(typeFor(it), (counts.get(typeFor(it)) ?? 0) + 1);
+    for (const [type, n] of counts) {
+      const button = [...els.legend.querySelectorAll('button[data-type]')].find((b) => b.dataset.type === type);
+      if (!button) continue;
+      button.querySelector('.legend-n')?.remove();
+      button.append(counter(n));
+    }
+  }
+
+  function counter(n) {
+    const span = document.createElement('span');
+    span.className = 'legend-n';
+    span.textContent = Number(n).toLocaleString('en-US');
+    return span;
+  }
+
+  function typeButton(button, type, name) {
+    button.type = 'button';
+    button.className = 'legend-type';
+    button.dataset.type = type;
+    button.setAttribute('aria-pressed', String(picked.has(type)));
+    button.addEventListener('click', () => {
+      if (picked.has(type)) picked.delete(type);
+      else picked.set(type, name);
+      const [layer] = type.split(':');
+      if (picked.has(type) && off.has(layer)) setLayer(layer, true);
+      applyFilter();
+    });
+  }
+
+  function applyFilter() {
+    skymap?.setTypes(picked.size ? new Set(picked.keys()) : null);
+    els.legend.dataset.filtered = String(picked.size > 0);
+    for (const button of els.legend.querySelectorAll('[data-type]')) {
+      if (button.tagName === 'BUTTON') button.setAttribute('aria-pressed', String(picked.has(button.dataset.type)));
+    }
+    els.filter.hidden = !picked.size;
+    els.filterChip.hidden = !picked.size;
+    els.filterChip.textContent = `Only ${pickedNames()} ✕`;
+    els.filterChip.setAttribute('aria-label', `Showing only ${pickedNames()}. Show everything again`);
+    if (picked.size) requestAnimationFrame(() => requestAnimationFrame(sayFilter)); // once the map has been redrawn
+  }
+
+  function pickedNames() {
+    const names = [...picked.values()];
+    if (names.length > 3) return `${names.length} types`;
+    return names.length < 2 ? names[0] ?? '' : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+  }
+
+  function sayFilter() {
+    const n = skymap?.inView() ?? 0;
+    const text = `Showing only ${pickedNames()}: ${n ? `${n.toLocaleString('en-US')} in view` : 'none in this part of the sky'}.`;
+    if (els.filterText.textContent !== text) els.filterText.textContent = text;
+  }
+
+  // Everything of the types picked, the nearest to the middle of the map first (satellites: the highest).
+  function listPicked() {
+    const kinds = [...picked.keys()].filter((t) => t.startsWith('sats:')).map((t) => t.slice(5));
+    const names = [...picked.values()].join(', ');
+    if (kinds.length === picked.size && sats) {
+      listSatellites(kinds, names);
+      return;
+    }
+    const middle = skymap.centre();
+    const place = (e) => {
+      const p = e.item ? (e.item.at ?? e.item) : e.where;
+      return p.shown === false ? 999 : separation(p, middle);
+    };
+    listGroup((e) => picked.has(e.type) || (e.item?.at && picked.has(typeOf(e.item))), `${names}, nearest to the middle of the map first`,
+      (a, b) => place(a) - place(b), kinds.length ? satelliteEntries(kinds) : []);
   }
 
   function readLayers() {
@@ -350,21 +643,23 @@ export function createObjects(els, skymap, callbacks) {
   function renderLegends() {
     const of = (layer) => sky.items.filter((item) => item.layer === layer);
     const planets = of('planets');
+    const some = (kind) => planets.filter((p) => p.kind === kind);
     fill('planets', [
-      ...planets.filter((p) => p.kind === 'planet').map((p) => entry(disc(p.colour, p.id === 'sun' ? 6 : 5, p.id === 'saturn'), p.name, '', () => go(p))),
-      ...planets.filter((p) => p.kind === 'dwarf').map((p, i) => entry(disc(p.colour, 3.4), p.name, '', () => go(p), i ? '' : 'Dwarf planets')),
+      entry(disc('#ffd76a', 5), 'Sun and planets', '', 'planets:planet'),
+      entry(disc('#dcbd9f', 3.4), 'Dwarf planets', '', 'planets:dwarf'),
+      goTo('Go to', [...some('planet'), ...some('dwarf')].map((p) => [p.name, () => go(p)])),
     ]);
     const moons = of('moons');
     const own = moons.find((m) => m.id === 'moon');
     const byPlanet = new Map();
     for (const m of moons) if (m.parent) byPlanet.set(m.parent, (byPlanet.get(m.parent) ?? 0) + 1);
-    const main = [...byPlanet].filter(([p]) => p.kind === 'planet' || p.id === 'pluto');
-    const rest = [...byPlanet].filter(([p]) => !(p.kind === 'planet' || p.id === 'pluto'));
+    const types = [...byPlanet].filter(([p]) => typeOf({ layer: 'moons', parent: p }) !== 'moons:rest');
+    const rest = [...byPlanet].filter(([p]) => typeOf({ layer: 'moons', parent: p }) === 'moons:rest');
     fill('moons', [
-      ...(own ? [entry(disc(own.colour, 5), 'The Moon', '', () => go(own))] : []),
-      ...main.map(([p, n]) => entry(disc(COLOUR.moon, 2.8), p.name, n, () => go(p))),
-      ...(rest.length ? [entry(disc(COLOUR.moon, 2.8), 'Smaller worlds', rest.reduce((sum, [, n]) => sum + n, 0),
-        () => listGroup((e) => rest.some(([p]) => e.item?.parent === p), 'Moons of smaller worlds'))] : []),
+      ...(own ? [entry(disc(own.colour, 5), 'The Moon', '', 'moons:own')] : []),
+      ...types.map(([p, n]) => entry(disc(COLOUR.moon, 2.8), p.name, n, `moons:${p.id}`, `Moons of ${p.name}`)),
+      ...(rest.length ? [entry(disc(COLOUR.moon, 2.8), 'Smaller worlds', rest.reduce((sum, [, n]) => sum + n, 0), 'moons:rest', 'Moons of smaller worlds')] : []),
+      ...(types.length ? [goTo('Go to the moons of', [...(own ? [['Earth', () => go(own)]] : []), ...types.map(([p]) => [p.name, () => go(p)])])] : []),
     ], moons.length);
     fillKinds('small', of('small'), SMALL, (c, kind) => drawSmall(c, kind, 0, 0, 4, -0.5), COLOUR.small);
     fillKinds('craft', of('craft'), CRAFT, (c, kind) => {
@@ -376,12 +671,12 @@ export function createObjects(els, skymap, callbacks) {
   function fillKinds(layer, items, kinds, draw, colour) {
     const rows = Object.entries(kinds).map(([kind, { many }]) => {
       const n = items.filter((item) => item.kind === kind && item.shown).length;
-      return n ? entry(symbol((c) => draw(c, kind), colour), many, n, () => listGroup((e) => e.item?.layer === layer && e.item.kind === kind, many)) : null;
+      return n ? entry(symbol((c) => draw(c, kind), colour), many, n, `${layer}:${kind}`) : null;
     }).filter(Boolean);
     const landed = items.filter((item) => item.at);
     if (landed.length) {
-      rows.push(entry(symbol(() => {}, colour), 'On or orbiting another world', landed.length,
-        () => listGroup((e) => Boolean(e.item?.at), 'On or orbiting another world')));
+      rows.push(goTo('Not drawn', [[`${landed.length} on or orbiting another world`,
+        () => listGroup((e) => Boolean(e.item?.at), 'On or orbiting another world')]]));
     }
     fill(layer, rows);
   }
@@ -401,13 +696,68 @@ export function createObjects(els, skymap, callbacks) {
       c.lineWidth = 1;
       c.stroke();
     }, COLOUR.exo);
-    const nearest = (kind) => () => listGroup((e) => e.item?.layer === 'exo' && e.item.kind === kind && e.item.ly != null,
-      'Nearest first', (a, b) => a.item.ly - b.item.ly);
+    const nearest = (title, test) => () => listGroup((e) => e.item?.layer === 'exo' && e.item.ly != null && test(e.item), title, (a, b) => a.item.ly - b.item.ly);
     fill('exo', [
-      entry(ring(false), 'One known planet', stars.length - many, nearest('star')),
-      entry(ring(true), 'Two or more', many, nearest('system')),
+      entry(ring(false), 'One known planet', stars.length - many, 'exo:star', 'Stars with one known planet'),
+      entry(ring(true), 'Two or more', many, 'exo:system', 'Stars with two or more planets'),
+      goTo('List', [['the nearest to us', nearest('The nearest first', () => true)]]),
     ]);
     section('exo').querySelector('.legend-count').textContent = `${doc.planets.toLocaleString('en-US')} planets`;
+  }
+
+  function renderSatLegend() {
+    const kinds = sats.doc.kinds;
+    const total = kinds.map(() => 0);
+    for (const k of sats.doc.kind) total[k] += 1;
+    fill('sats', Object.entries(SATS).map(([kind, { many }]) => {
+      const { colour, size } = SAT_STYLE[kind];
+      const dot = symbol((c) => {
+        const r = Math.max(1.5, size * 0.75);
+        if (SAT_STYLE[kind].trail) {
+          c.globalAlpha = 0.55;
+          c.beginPath();
+          c.moveTo(0, 0);
+          c.lineTo(-8, 3.5);
+          c.stroke();
+          c.globalAlpha = 1;
+        }
+        c.fillRect(-r, -r, r * 2, r * 2);
+      }, colour);
+      return entry(dot, many, total[kinds.indexOf(kind)], `sats:${kind}`);
+    }).concat(goTo('List', [
+      ['stations', () => listSatellites(['station'], SATS.station.many)],
+      ['telescopes and science', () => listSatellites(['science'], SATS.science.many)],
+      ['everything overhead', () => listSatellites(kinds, 'All satellites')],
+    ])));
+    countSatellites();
+  }
+
+  function countSatellites() {
+    const count = section('sats').querySelector('.legend-count');
+    if (!sats || off.has('sats')) return;
+    const all = sats.count.toLocaleString('en-US');
+    if (!sats.usable(shownAt)) count.textContent = `Not shown: these orbits are only good for about a week around ${dateText(sats.collected)}`;
+    else if (from) count.textContent = `${sats.view.count.toLocaleString('en-US')} of ${all} above ${from.name === LONDON.name ? from.name : 'you'} ${live ? 'now' : 'then'}`;
+    else count.textContent = `${all}, all round the Earth`;
+  }
+
+  // Members of these types now above the horizon, the highest in the sky first; for small types, the rest too.
+  function satelliteEntries(kinds) {
+    const wanted = new Set(kinds.map((kind) => sats.doc.kinds.indexOf(kind)));
+    const list = [];
+    for (let i = 0; i < sats.count; i += 1) if (wanted.has(sats.doc.kind[i])) list.push(i);
+    let up = null;
+    if (from && list.length > MAX_LISTED) {
+      up = new Set();
+      for (let c = 0; c < sats.view.count; c += 1) if (wanted.has(sats.view.kind[c])) up.add(sats.view.index[c]);
+    }
+    return (up ? list.filter((i) => up.has(i)) : list).map((i) => sats.item(i))
+      .sort((a, b) => (b.shown - a.shown) || (from ? b.height - a.height : a.name.localeCompare(b.name)))
+      .map((item) => ({ name: item.name, detail: [kindText(item), farText(item)].join(' · '), item, type: typeOf(item) }));
+  }
+
+  function listSatellites(kinds, title) {
+    openList(satelliteEntries(kinds), `${title}${from ? ', highest in the sky first' : ''}`);
   }
 
   function fill(layer, rows, total) {
@@ -416,25 +766,29 @@ export function createObjects(els, skymap, callbacks) {
     if (count && total) count.textContent = total.toLocaleString('en-US');
   }
 
-  function entry(picture, name, count, onClick, before = '') {
+  // A type: pressed, the map shows only it (and any others pressed).
+  function entry(picture, name, count, type, fullName = name) {
     const li = document.createElement('li');
-    if (before) {
-      const label = document.createElement('span');
-      label.className = 'legend-sub';
-      label.textContent = before;
-      li.append(label);
-    }
     const button = document.createElement('button');
-    button.type = 'button';
     button.append(picture, name);
-    if (count !== '') {
-      const n = document.createElement('span');
-      n.className = 'legend-n';
-      n.textContent = Number(count).toLocaleString('en-US');
-      button.append(' ', n);
-    }
-    button.addEventListener('click', onClick);
+    if (count !== '') button.append(' ', counter(count));
+    typeButton(button, type, fullName);
     li.append(button);
+    return li;
+  }
+
+  // A line of names under the types: each goes there, or lists something.
+  function goTo(label, links) {
+    const li = document.createElement('li');
+    li.className = 'legend-go';
+    li.append(`${label}: `);
+    links.forEach(([name, onClick], i) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = name;
+      button.addEventListener('click', onClick);
+      li.append(i ? ', ' : '', button);
+    });
     return li;
   }
 
@@ -443,14 +797,18 @@ export function createObjects(els, skymap, callbacks) {
   function buildIndex() {
     const entries = [];
     const put = (name, more, detail, target, weight) => entries.push({
+      type: target.item && typeOf(target.item),
       name, detail, weight, ...target, keys: [name, ...more].filter(Boolean).map(plain),
     });
     for (const item of sky?.items ?? []) {
       const weight = item.layer === 'planets' ? 5 : item.radius && item.layer === 'moons' ? 4 : item.layer === 'craft' ? 3.5 : item.layer === 'small' ? 3 : 1;
       put(item.name, [item.also], kindText(item), { item }, weight);
     }
-    for (const p of presets) put(p.label, [p.main_id], p.category, { preset: p.id }, 2.5);
-    for (const im of images) if (im.named) put(im.name, [], im.telescope === 'webb' ? 'Webb image' : 'Rubin image', { image: im.id }, 2);
+    for (const p of presets) put(p.label, [p.main_id], p.category, { preset: p.id, type: `targets:${p.category}`, where: spot(p) }, 2.5);
+    for (const im of images) {
+      put(im.name, [], im.telescope === 'webb' ? 'Webb image' : 'Rubin image',
+        { image: im.id, type: `telescopes:${im.telescope}`, where: spot(im) }, im.named ? 2 : 0);
+    }
     for (const s of stars) put(s.name, s.planets.map((p) => p.name), [kindText(s), farText(s)].filter(Boolean).join(' · '), { item: s }, 1.5);
     return entries;
   }
@@ -470,15 +828,39 @@ export function createObjects(els, skymap, callbacks) {
       });
       if (best) found.push([best + e.weight, e]);
     }
+    if (sats && q.length > 1) {
+      satNames ??= sats.doc.name.map((name, i) => `${plain(name)}|${plain(sats.doc.also[sats.doc.id[i]] ?? '')}|${sats.doc.id[i]}`);
+      let more = 0;
+      for (let i = 0; i < satNames.length && more < 40; i += 1) {
+        const at = satNames[i].indexOf(q);
+        if (at < 0) continue;
+        more += 1;
+        const item = sats.item(i);
+        const starts = at === 0 || satNames[i][at - 1] === '|'; // the catalogue's own name counts as much: 'ISS (ZARYA)'
+        const whole = starts && /[| (]/.test(satNames[i][at + q.length] ?? '|');
+        const special = item.kind === 'station' || item.kind === 'science';
+        const score = (whole ? 30 : starts ? 20 : /[ |]/.test(satNames[i][at - 1]) ? 12 : 4) + (special ? 3.4 : 0.5) - (item.with ? 1 : 0);
+        found.push([score, { name: item.name, detail: [kindText(item), farText(item)].join(' · '), item }]);
+      }
+    }
     return found.sort((a, b) => b[0] - a[0] || a[1].name.length - b[1].name.length).slice(0, MAX_RESULTS).map(([, e]) => e);
   }
 
-  function listGroup(test, title, order = (a, b) => a.name.localeCompare(b.name)) {
+  function listGroup(test, title, order = (a, b) => a.name.localeCompare(b.name), more = []) {
     index ??= buildIndex();
+    openList([...index.filter(test), ...more].sort(order), title);
+  }
+
+  function openList(entries, title) {
     els.search.value = '';
-    showResults(index.filter(test).sort(order).slice(0, MAX_LISTED), title);
+    const cut = entries.length > MAX_LISTED ? ` (${MAX_LISTED} of ${entries.length.toLocaleString('en-US')})` : '';
+    showResults(entries.slice(0, MAX_LISTED), title + cut);
     els.search.focus({ preventScroll: true });
-    els.search.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    els.search.scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' });
+  }
+
+  function spot({ ra, dec }) {
+    return unit((ra * Math.PI) / 180, (dec * Math.PI) / 180);
   }
 
   function showResults(entries, title = '') {
@@ -559,6 +941,12 @@ export function createObjects(els, skymap, callbacks) {
 }
 
 // ---- small helpers ----
+
+const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+
+function capital(text) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
 
 // Letters and digits only, lower case, accents and ʻokina dropped: what a name is compared by.
 function plain(text) {
