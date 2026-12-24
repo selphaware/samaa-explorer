@@ -20,6 +20,17 @@ def shift(a, b):  # b against a, by phase correlation with sub-pixel peak
     def peak(l, k, r): d = l - 2 * k + r; return 0 if d == 0 else (l - r) / (2 * d)
     dy = peak(c[y - 1, x], c[y, x], c[(y + 1) % n, x]); dx = peak(c[y, x - 1], c[y, x], c[y, (x + 1) % m])
     return ((x + dx + m / 2) % m - m / 2, (y + dy + n / 2) % n - n / 2)
+LAYOUTS = {'uv': 'v * TILE + u', 'vu': 'u * TILE + v', 'Uv': 'v * TILE + (TILE - 1 - u)', 'uV': '(TILE - 1 - v) * TILE + u', 'UV': '(TILE - 1 - v) * TILE + (TILE - 1 - u)', 'Vu': 'u * TILE + (TILE - 1 - v)', 'vU': '(TILE - 1 - u) * TILE + v', 'VU': '(TILE - 1 - u) * TILE + (TILE - 1 - v)'}
+js = root / 'js/hips.js'; src = js.read_text(); line = '  return (TILE - 1 - u) * TILE + v;'; assert line in src
+best = {}
+with sync_playwright() as pw:
+    b = pw.chromium.launch()
+    for key, expr in LAYOUTS.items():
+        js.write_text(src.replace(line, f'  return {expr};')); p = b.new_context().new_page(); p.goto('http://127.0.0.1:8799/probe.html'); p.wait_for_function('window.ready')
+        r = p.evaluate('([h, f, s, t]) => window.both(h, f, s, t)', [D, {'ra': 10.68470833, 'dec': 41.26875, 'fov': 1, 'rotation': 0}, 800, 'jpg'])
+        g = lambda k: np.asarray(Image.open(io.BytesIO(base64.b64decode(r[k]))).convert('L')).astype(float).ravel(); best[key] = np.corrcoef(g('theirs'), g('mine'))[0, 1]; p.close()
+    b.close()
+print('RESULT layouts', {k: round(v, 4) for k, v in best.items()}); key = max(best, key=best.get); js.write_text(src.replace(line, f'  return {LAYOUTS[key]};')); print('RESULT using', key)
 with sync_playwright() as pw:
     b = pw.chromium.launch(); p = b.new_page(); p.on('console', lambda m: print('console', m.text[:200])); p.goto('http://127.0.0.1:8799/probe.html'); p.wait_for_function('window.ready')
     for name, hips, ra, dec, fov, rot, size, fmt in CASES:
@@ -32,7 +43,7 @@ with sync_playwright() as pw:
             line += f" | shape {A.shape} {B.shape} corr {np.corrcoef(a.ravel(), c.ravel())[0,1]:.4f} | shift per quarter px " + ' '.join(f'({x:+.2f},{y:+.2f})' for x, y in parts) + f' | brightness {a.mean():.1f} {c.mean():.1f}'
         print('RESULT', line, flush=True)
         for k in ('mine', 'theirs'):
-            if k in r and name in ('m31', 'ngc4449', 'trifid', 'pole_n', 'cap_edge'):
+            if k in r and name in ('m31', 'ngc4449', 'trifid', 'pole_n', 'crux', 'zero'):
                 i = Image.open(io.BytesIO(base64.b64decode(r[k]))); bg = Image.new('RGBA', i.size, (60, 0, 60, 255)); i = Image.alpha_composite(bg, i.convert('RGBA')).convert('RGB').resize((400, 400)); o = io.BytesIO(); i.save(o, 'JPEG', quality=80)
                 print(f"FILE|{name}_{k}.jpg|{base64.b64encode(gzip.compress(o.getvalue())).decode()}")
     b.close()
