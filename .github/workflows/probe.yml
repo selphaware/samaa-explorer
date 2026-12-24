@@ -8,17 +8,11 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
-      - run: |
-          A=https://alasky.cds.unistra.fr
-          for id in CDS/P/DSS2/color CDS/P/PanSTARRS/DR1/color-z-zg-g CDS/P/2MASS/color CDS/P/JWST/EPO CDS/P/Rubin/FirstLook; do
-            echo "== $id"; curl -sS -m 40 "$A/MocServer/query?ID=$id&get=record&fmt=ascii" | grep -E "^(hips_service_url|hips_order|hips_order_min|hips_frame|hips_tile_width|hips_tile_format|hips_status|hips_release_date|moc_sky_fraction) " || echo none
-          done
-          for u in DSS/DSSColor/Norder6/Dir20000/Npix24680.jpg DSS/DSSColor/Norder9/Dir1580000/Npix1580672.jpg; do
-            echo "== $u"; curl -sS -m 40 -D - -o /dev/null -H 'Origin: https://samaa.selpha.com' -w 'time %{time_total} size %{size_download}\n' "$A/$u" | grep -iE "^HTTP|access-control|cache-control|content-type|time "
-          done
-          echo "== hips2fits"
-          curl -sS -m 90 -o /dev/null -w 'new position: %{http_code} %{time_total}s\n' "$A/hips-image-services/hips2fits?hips=CDS%2FP%2FDSS2%2Fcolor&width=300&height=300&fov=0.61&projection=TAN&coordsys=icrs&ra=201.31&dec=-12.42&format=jpg" || true
-          curl -sS -m 60 -o ref.jpg -w 'M31: %{http_code} %{time_total}s %{size_download}\n' "$A/hips-image-services/hips2fits?hips=CDS%2FP%2FDSS2%2Fcolor&width=400&height=400&fov=1&projection=TAN&coordsys=icrs&ra=10.68470833&dec=41.26875&format=jpg" || true
-          [ -s ref.jpg ] && echo "FILE|ref_m31.jpg|$(gzip -c ref.jpg | base64 -w0)"
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet playwright==1.64.0 pillow numpy && playwright install --with-deps chromium > /dev/null
+      - run: python probe/run.py
