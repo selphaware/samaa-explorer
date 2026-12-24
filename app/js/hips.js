@@ -178,9 +178,9 @@ function canvasOf(size) {
  * a PNG with the empty sky transparent (format 'png'). Rejects with a ServiceError if a tile cannot be had, or
  * if the survey has nothing there.
  */
-export async function drawFromHips(hips, frame, size, { format = 'jpg', signal } = {}) {
+export async function drawFromHips(hips, frame, size, { format = 'jpg', signal, finer = 0 } = {}) {
   const t = TILES[hips];
-  let order = orderFor(frame.fov, size, t.order);
+  let order = Math.min(t.order, orderFor(frame.fov, size, t.order) + finer);
   let wanted = tilesFor(frame, size, order);
   while (wanted.length > MAX_TILES && order > 3) {
     order -= 1;
@@ -256,5 +256,5 @@ export async function drawFromHips(hips, frame, size, { format = 'jpg', signal }
 // Where a tile keeps the pixel u to the north-east and v to the north-west of its southern corner. (Checked
 // against hips2fits's own cutouts and star positions: see tools or README.)
 function pixelIn(u, v) {
-  return (TILE - 1 - u) * TILE + v;
+  return u * TILE + v;
 }

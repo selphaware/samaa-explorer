@@ -3,9 +3,9 @@
 import { drawFromHips, orderFor, tilesFor } from './js/hips.js';
 import { cutoutUrl } from './js/services/hips2fits.js';
 const b64 = (blob) => new Promise((r) => { const f = new FileReader(); f.onload = () => r(f.result.split(',')[1]); f.readAsDataURL(blob); });
-window.both = async (hips, frame, size, format) => {
+window.both = async (hips, frame, size, format, finer = 0) => {
   const o = orderFor(frame.fov, size, 20); const out = { order: o, tiles: tilesFor(frame, size, o).length };
-  let t = performance.now(); try { out.mine = await b64(await drawFromHips(hips, frame, size, { format })); } catch (e) { out.mineError = e.message; } out.mineMs = Math.round(performance.now() - t);
+  let t = performance.now(); try { out.mine = await b64(await drawFromHips(hips, frame, size, { format, finer })); } catch (e) { out.mineError = e.message; } out.mineMs = Math.round(performance.now() - t);
   t = performance.now(); try { const r = await fetch(cutoutUrl({ hips, ...frame, width: size, height: size, format }), { signal: AbortSignal.timeout(40000) }); if (!r.ok) throw new Error('HTTP ' + r.status); out.theirs = await b64(await r.blob()); } catch (e) { out.theirsError = e.message; } out.theirsMs = Math.round(performance.now() - t);
   return out;
 };

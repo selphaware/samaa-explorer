@@ -17,3 +17,4 @@ jobs:
       - run: pip install --quiet playwright==1.64.0 pillow numpy && playwright install --with-deps chromium > /dev/null
       - run: python probe/run.py
 # layouts
+# orders
