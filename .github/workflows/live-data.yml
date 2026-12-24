@@ -10,24 +10,33 @@ name: Refresh satellite orbits and spacecraft tracks
 # satellites whose orbits are more than a week old and says why, so it is never wrong, only emptier.
 
 on:
-  push:
-    branches: [satellites]
-    paths: [".github/workflows/live-data.yml"]
+  schedule:
+    - cron: "23 1,7,13,19 * * *"
+    - cron: "47 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      what:
+        description: What to collect. CelesTrak allows one download every two hours.
+        type: choice
+        options: [satellites, spacecraft, both]
+        default: satellites
 
 permissions:
   contents: read
+  id-token: write # lets the job trade a short-lived GitHub token for AWS credentials; no stored keys
+
 concurrency:
   group: live-data
   cancel-in-progress: false
 
 jobs:
   refresh:
-    if: true
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      SATELLITES: false
-      SPACECRAFT: true
+      SATELLITES: ${{ github.event.schedule == '23 1,7,13,19 * * *' || inputs.what == 'satellites' || inputs.what == 'both' }}
+      SPACECRAFT: ${{ github.event.schedule == '47 4 * * 1' || inputs.what == 'spacecraft' || inputs.what == 'both' }}
     steps:
       - uses: actions/checkout@v5
 
@@ -50,4 +59,13 @@ jobs:
       - name: Check the files
         run: python tools/live/upload.py live --check-only
 
-      - run: python -c "import json;d=json.load(open('live/craft.json'));print([(c['id'],c.get('until'),c['miss']) for c in d['spacecraft']])"
+      # The role's ARN is a repository secret, so that GitHub masks it: it holds the AWS account number.
+      - name: Sign in to AWS as the deploy-only role
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-west-2
+          mask-aws-account-id: true
+
+      - name: Put them on the site
+        run: python tools/live/upload.py live
