@@ -17,29 +17,31 @@ TAU = 2 * math.pi
 
 # ---- Chebyshev pieces ----
 
-def chebyshev(t, xyz, tol, max_degree=17, min_span=0.0, fixed_quantum=None):
+def chebyshev(t, xyz, tol, max_degree=17, accept_jumps=False):
     """Pieces [[t0, t1, quantum, [x ints], [y ints], [z ints]]] that reproduce xyz(t) to `tol` (per point).
 
-    `tol` is a number, or an array with one value per sample. t must be increasing.
+    `tol` is a number, or an array with one value per sample. t must be increasing. Spacecraft tracks are
+    stitched together from separate solutions and can jump by some kilometres at a seam, which no curve
+    follows: with `accept_jumps` the shortest pieces there are kept with whatever they miss by.
     """
     t = np.asarray(t, float)
     xyz = np.asarray(xyz, float)
     tol = np.broadcast_to(np.asarray(tol, float), t.shape)
 
-    def fit(i, j):
+    def fit(i, j, anyway=False):
         """The smallest polynomial for samples i..j (inclusive) that meets the tolerance, or None."""
         n = j - i + 1
         x = 2 * (t[i:j + 1] - t[i]) / (t[j] - t[i]) - 1
         limit = tol[i:j + 1]
-        for degree in range(2, max_degree + 1):
-            if n < 2 * (degree + 1):
+        for degree in range(1 if anyway else 2, max_degree + 1):
+            if n < 2 * (degree + 1) and not anyway:
                 return None
             basis = np.polynomial.chebyshev.chebvander(x, degree)
             coef, *_ = np.linalg.lstsq(basis, xyz[i:j + 1], rcond=None)
-            quantum = fixed_quantum or 0.5 * limit.min() / (degree + 1)
+            quantum = 0.5 * limit.min() / (degree + 1)
             ints = np.rint(coef / quantum)
             miss = np.linalg.norm(basis @ (ints * quantum) - xyz[i:j + 1], axis=1)
-            if (miss <= limit).all():
+            if anyway or (miss <= limit).all():
                 return degree, quantum, ints
         return None
 
@@ -50,9 +52,11 @@ def chebyshev(t, xyz, tol, max_degree=17, min_span=0.0, fixed_quantum=None):
         # Halves are tried when the whole does not fit, or is of high degree and might be cheaper split.
         if whole and whole[0] <= 9:
             return cost, [(i, j, *whole)]
-        if mid - i < 6 or t[j] - t[i] < 2 * min_span:
+        if mid - i < 6:
             if whole:
                 return cost, [(i, j, *whole)]
+            if accept_jumps:
+                return 8, [(i, j, *fit(i, j, anyway=True))]
             raise ValueError(f'samples too far apart near t = {t[i]:.3f} to {t[j]:.3f}')
         cost_a, a = cover(i, mid, depth + 1)
         cost_b, b = cover(mid, j, depth + 1)
@@ -90,15 +94,18 @@ def frame(ra, dec):
     return x, np.cross(z, x), z
 
 
-# a (km), e, curly-pi at t = 0 and per day, tan(i/2), node at 0 and per day, longitude at 0, per day, per day², pole
-NAMES = ('a', 'e', 'w0', 'w1', 'g', 'n0', 'n1', 'l0', 'l1', 'l2', 'ra', 'dec')
+# a (km), e, curly-pi at t = 0 and per day, tan(i/2), node at 0 and per day, longitude at 0, per day, per day², pole,
+# and for moons that swing to and fro about their mean place (resonances, shared orbits): how far, phase, per day.
+NAMES = ('a', 'e', 'w0', 'w1', 'g', 'n0', 'n1', 'l0', 'l1', 'l2', 'ra', 'dec', 's', 's0', 's1')
 
 
 def ellipse_at(p, t):
     """Positions (km, ICRF axes) at times t (days) of the precessing ellipse p."""
-    a, e, w0, w1, g, n0, n1, l0, l1, l2, ra, dec = p
+    a, e, w0, w1, g, n0, n1, l0, l1, l2, ra, dec, *swing = p
     t = np.asarray(t, float)
     lam = l0 + l1 * t + l2 * t * t
+    if swing:
+        lam = lam + swing[0] * np.sin(swing[1] + swing[2] * t)
     h, k = e * np.sin(w0 + w1 * t), e * np.cos(w0 + w1 * t)
     P, Q = g * np.sin(n0 + n1 * t), g * np.cos(n0 + n1 * t)
     big_f = lam.copy()
@@ -181,10 +188,24 @@ def _turning(t, s, c, fastest):
     return abs(amp), math.atan2(amp.imag, amp.real), w, offset
 
 
-def ellipse(near, far, span, tol=None):
+def _swing(t, lam):
+    """The slow oscillation left in a longitude once its steady motion is taken out: size, phase, rate."""
+    best = None
+    for w in np.geomspace(math.pi / (t[-1] - t[0]), 0.5, 1500):
+        basis = np.stack([np.sin(w * t), np.cos(w * t), np.ones_like(t), t], 1)
+        coef, *_ = np.linalg.lstsq(basis, lam, rcond=None)
+        miss = float(((basis @ coef - lam) ** 2).sum())
+        if best is None or miss < best[0]:
+            best = (miss, w, coef)
+    _, w, coef = best
+    return math.hypot(coef[0], coef[1]), math.atan2(coef[1], coef[0]), w, coef[2], coef[3]
+
+
+def ellipse(near, far, span, good_enough=0.0):
     """Fit a precessing ellipse to states [(t, x, y, z, vx, vy, vz)] in km, km/s, t in days.
 
     near: closely spaced over a few turns, to learn the period. far: spread over the whole span.
+    A swing about the mean place is added if the plain ellipse misses by more than `good_enough` km.
     Returns (parameters, residuals in km at the `far` points).
     """
     near, far = np.asarray(near, float), np.asarray(far, float)
@@ -225,14 +246,26 @@ def ellipse(near, far, span, tol=None):
         tilt = np.array([2 * p_off, -2 * q_off, 1 - p_off ** 2 - q_off ** 2]) / s2
         pole = tilt[0] * ex + tilt[1] * ey + tilt[2] * ez
         pole /= np.linalg.norm(pole)
-    start = np.array(best)
-    a0 = start[0]
-    scale = np.array([a0 * 1e-3, 1e-3, 1, 1 / span, 1e-3, 1, 1 / span, 1e-2, 1e-2 / span, 1e-2 / span ** 2, 1e-2, 1e-2])
+    a0 = best[0]
+    scale = np.array([a0 * 1e-3, 1e-3, 1, 1 / span, 1e-3, 1, 1 / span, 1e-2, 1e-2 / span, 1e-2 / span ** 2, 1e-2, 1e-2,
+                      1e-2, 1, 1 / span])
 
-    def miss(x):
-        return ((ellipse_at(start + x * scale, far[:, 0]) - far[:, 1:4]) / a0 * 1e3).ravel()
+    def solve(start):
+        start = np.array(start, float)
+        unit = scale[:len(start)]
 
-    solved = least_squares(miss, np.zeros(12), method='trf', x_scale='jac', max_nfev=200)
-    p = start + solved.x * scale
-    residual = np.linalg.norm(ellipse_at(p, far[:, 0]) - far[:, 1:4], axis=1)
+        def miss(x):
+            return ((ellipse_at(start + x * unit, far[:, 0]) - far[:, 1:4]) / a0 * 1e3).ravel()
+
+        solved = least_squares(miss, np.zeros(len(start)), method='trf', x_scale='jac', max_nfev=200)
+        p = start + solved.x * unit
+        return p, np.linalg.norm(ellipse_at(p, far[:, 0]) - far[:, 1:4], axis=1)
+
+    p, residual = solve(best)
+    if residual.max() > good_enough > 0:
+        size, phase, rate, l0, l1 = _swing(t, lam)
+        swung = [*best[:7], l0, l1, 0.0, *best[10:12], size, phase, rate]
+        q, r = solve(swung)
+        if r.max() < 0.6 * residual.max():
+            p, residual = q, r
     return p, residual

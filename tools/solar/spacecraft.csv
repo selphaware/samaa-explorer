@@ -18,7 +18,6 @@ juno,-61,Juno,explorer,2011,,
 lucy,-49,Lucy,explorer,2021,,
 psyche,-255,Psyche,explorer,2023,,
 hera,-91,Hera,explorer,2024,,
-bepicolombo,-121,BepiColombo,explorer,2018,,MPO MMO
 hayabusa2,-37,Hayabusa2,explorer,2014,,
 osiris-apex,-64,OSIRIS-APEX,explorer,2016,,OSIRIS-REx
 mmx,-239,MMX,explorer,2026,,Martian Moons eXploration
@@ -53,6 +52,7 @@ perseverance,,Perseverance,surface,2020,mars,Mars 2020 Ingenuity
 insight,,InSight,surface,2018,mars,
 opportunity,,Opportunity,surface,2003,mars,MER-B
 spirit,,Spirit,surface,2003,mars,MER-A
+bepicolombo,,BepiColombo,orbiter,2018,mercury,MPO MMO Mio
 mro,,Mars Reconnaissance Orbiter,orbiter,2005,mars,MRO
 mars-express,,Mars Express,orbiter,2003,mars,MEX
 mars-odyssey,,Mars Odyssey,orbiter,2001,mars,

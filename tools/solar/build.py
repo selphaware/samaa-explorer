@@ -92,11 +92,9 @@ def seen_from_earth(command, tol_arcsec, floor_km, first_steps_per_day):
         dist = np.linalg.norm(xyz, axis=1)
         tol = np.maximum(tol_arcsec * ARCSEC * dist, floor_km)
         try:
-            pieces = fit.chebyshev(t, xyz, tol)
+            pieces = fit.chebyshev(t, xyz, tol, accept_jumps=per_day >= 60)
             break
         except ValueError as err:
-            if steps == 88000:
-                raise
             print(f'    {err}; sampling more closely', flush=True)
             per_day *= 4
     miss = np.linalg.norm(fit.chebyshev_at(pieces, t) - xyz, axis=1) / dist / ARCSEC
@@ -162,7 +160,7 @@ def moon_name(body, name, designation):
     return formal or name or str(body), ''
 
 
-def one_moon(body, centre, au):
+def one_moon(body, centre, au, span=SPAN):
     """A moon's position relative to its planet: a precessing ellipse if one is good enough, else pieces."""
     per_arcsec = au * AU * ARCSEC
     probe = np.array(vectors(body, centre, T0, T0 + 1, 24, velocity=True))
@@ -172,12 +170,12 @@ def one_moon(body, centre, au):
     note = ''
     if period < 40:
         near = np.array(vectors(body, centre, T0, T0 + 3 * period, 60, velocity=True))
-        far = np.array(vectors(body, centre, T0, T0 + SPAN, 1200, velocity=True))
+        far = np.array(vectors(body, centre, T0, T0 + span, 1200, velocity=True))
         near[:, 0] -= T0
         far[:, 0] -= T0
         try:
-            p, _ = fit.ellipse(near, far, SPAN)
-            held = np.array(vectors(body, centre, T0 + 0.37, T0 + SPAN - 0.5, 997))
+            p, _ = fit.ellipse(near, far, span, good_enough=0.7 * per_arcsec)
+            held = np.array(vectors(body, centre, T0 + 0.37, T0 + span - 0.5, 997))
             miss = np.linalg.norm(fit.ellipse_at(p, held[:, 0] - T0) - held[:, 1:4], axis=1) / per_arcsec
             if miss.max() <= 2 or period < 4:
                 return {'e': [float(f'{x:.12g}') for x in p]}, float(miss.max()), period, 'ellipse'
@@ -186,8 +184,8 @@ def one_moon(body, centre, au):
             note = f' (ellipse: {err!r})'[:80]
     per_day = max(1, 40 / period)
     while True:
-        steps = min(88000, round(SPAN * per_day))
-        data = np.array(vectors(body, centre, T0, T0 + SPAN, steps))
+        steps = min(88000, round(span * per_day))
+        data = np.array(vectors(body, centre, T0, T0 + span, steps))
         t = data[:, 0] - T0
         try:
             pieces = fit.chebyshev(t, data[:, 1:4], 1.2 * per_arcsec)
@@ -218,8 +216,15 @@ def collect_moons():
     out = []
     for body, raw, designation, parent, centre, au in todo:
         name, formal = moon_name(body, raw, designation)
+        until = None
         try:
-            shape, miss, period, how = one_moon(body, centre, au)
+            try:
+                shape, miss, period, how = one_moon(body, centre, au)
+            except NoEphemeris as err:
+                if not err.after or julian(err.after) < T0 + 60:
+                    raise
+                until = math.floor(julian(err.after) - T0 - 1)
+                shape, miss, period, how = one_moon(body, centre, au, until)
         except Exception as err:  # noqa: BLE001
             print(f'MOON {body} {name}: FAILED {err!r}'[:300], flush=True)
             continue
@@ -228,6 +233,8 @@ def collect_moons():
             moon['also'] = formal
         if body in radii:
             moon['radius'] = radii[body]
+        if until:
+            moon['until'] = until
         out.append(moon)
         size = len(json.dumps(shape, separators=(',', ':')))
         print(f'MOON {body} {name} ({parent}): period {period:.2f} d, {how}, {size} bytes, miss {miss:.2f}"', flush=True)
@@ -264,7 +271,7 @@ def collect_check(bodies, craft, moons):
     inner = [m for m in moons if 'e' in m]
     outer = [m for m in moons if 'c' in m]
     for m in inner + rng.sample(outer, min(45, len(outer))):
-        picks.append((m['id'], m['id'][1:], SPAN))
+        picks.append((m['id'], m['id'][1:], m.get('until', SPAN)))
     out = []
     for name, command, until in picks:
         times = sorted(round(rng.uniform(1, until - 1), 4) for _ in range(6 if name.startswith('m') else 4))
