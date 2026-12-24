@@ -246,9 +246,12 @@ stays in that browser), or the centre of the Earth, from where every satellite i
 place on the ground only what is above its horizon is drawn, with the horizon as a dashed line; **Look straight
 up** turns the map to the point overhead. Planets and the Moon use the same place.
 
-**Finding one.** The box on the map lists every match, up to 120, with a count when there are nine or more
-(satellites of one family in the order of their numbers). The list scrolls by wheel, scrollbar, finger, arrow
-keys and Page Up / Page Down without moving the page, and closes on Esc or a press anywhere else.
+**Finding one.** The box on the map lists every match, with a count when there are nine or more: a single "s"
+finds some 14,000. The list opens over the page, not only the map, and takes the window from under the box to its
+end; when there is too little room there the page moves up first. Only the lines near the ones in sight are drawn
+(`drawRows` in `app/js/objects.js`), so it scrolls at once however long it is, by wheel, scrollbar, finger, arrow
+keys and Page Up / Page Down. It closes on Esc, a press anywhere else, or when the page is scrolled away from it.
+After a pick the page brings the map back into the window, with the object at its middle.
 
 **Following one.** Choosing a satellite always goes to it, and the map moves with it. Most are below the horizon
 at any moment: such a one is drawn hollow, in its direction through the Earth, with the time it next rises under
