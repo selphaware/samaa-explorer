@@ -26,4 +26,10 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: python tools/solar/survey.py small
+      - run: python -m pip install --quiet numpy==2.5.5 scipy==1.18.1
+      - name: Collect
+        run: python tools/solar/build.py "$RUNNER_TEMP/solar"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: solar-data
+          path: ${{ runner.temp }}/solar/*.json
