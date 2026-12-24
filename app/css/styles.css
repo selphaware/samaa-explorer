@@ -1407,7 +1407,7 @@ input[aria-invalid="true"] {
   display: flex;
   flex-direction: column;
   width: min(270px, calc(100% - 66px));
-  max-height: calc(100% - 20px); /* the list ends within the map, however small that is */
+  max-height: calc(100% - 20px); /* for browsers that cannot lift the list over the page */
 }
 
 .object-finder input {
@@ -1431,10 +1431,11 @@ input[aria-invalid="true"] {
   min-height: 0;
   max-height: 480px;
   margin: 4px 0 0;
-  padding: 0 0 4px;
+  padding: 0;
+  color: inherit;
   overflow-y: auto;
   overscroll-behavior: contain; /* at its end the page stays where it is */
-  scroll-padding-top: 34px; /* the title's height, so the arrow keys bring a name out from under it */
+  overflow-anchor: none; /* the spacers keep the place */
   scrollbar-color: var(--rule-strong) transparent;
   border: 1px solid var(--rule-strong);
   border-radius: 3px;
@@ -1443,10 +1444,31 @@ input[aria-invalid="true"] {
   font-size: 13px;
 }
 
+/* Over the page: objects.js puts it under the search box and gives it the rest of the window. */
+.object-results[popover] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  color: var(--vellum);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+
 .object-results li {
   display: flex;
   flex-direction: column;
   padding: 5px 10px;
+}
+
+.object-results .result-spacer {
+  padding: 0;
+}
+
+/* One line each, so that every entry is as high as the next. */
+.result-name,
+.result-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .object-results [role="option"] {

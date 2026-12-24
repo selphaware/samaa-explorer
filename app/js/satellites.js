@@ -162,15 +162,18 @@ export async function createSatelliteSky(doc) {
   }
 
   function item(i) {
-    let it = items.get(i);
-    if (!it) {
-      it = {
-        id: `s${doc.id[i]}`, layer: 'sats', kind: doc.kinds[doc.kind[i]], name: doc.name[i], also: doc.also[doc.id[i]] ?? '',
-        number: doc.id[i], launched: doc.year[i], turns: doc.n[i], index: i, placed: false, shown: false, x: 0, y: 0, z: 1, dist: 0,
-      };
-      items.set(i, it);
-      refresh(it);
-    }
+    if (!items.has(i)) items.set(i, glance(i));
+    return items.get(i);
+  }
+
+  // The same for a moment's use, such as a line in a list: not kept, so not kept up to date.
+  function glance(i) {
+    if (items.has(i)) return items.get(i);
+    const it = {
+      id: `s${doc.id[i]}`, layer: 'sats', kind: doc.kinds[doc.kind[i]], name: doc.name[i], also: doc.also[doc.id[i]] ?? '',
+      number: doc.id[i], launched: doc.year[i], turns: doc.n[i], index: i, placed: false, shown: false, x: 0, y: 0, z: 1, dist: 0,
+    };
+    refresh(it);
     return it;
   }
 
@@ -241,6 +244,7 @@ export async function createSatelliteSky(doc) {
     collected,
     view,
     item,
+    glance,
     usable,
     byId: (id) => (/^s\d+$/.test(id) && indexOf.has(Number(id.slice(1))) ? item(indexOf.get(Number(id.slice(1)))) : null),
     update,

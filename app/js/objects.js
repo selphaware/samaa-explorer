@@ -14,7 +14,10 @@ const STORAGE_LAYERS = 'samaa.layers'; // the legends switched off, comma-separa
 const STORAGE_FROM = 'samaa.from'; // where the sky is seen from: 'centre', or { lat, lon } for a shared location
 const LONDON = { lat: 51.5074, lon: -0.1278, name: 'London' };
 const TICK_MS = 10000; // how often "now" is brought up to date
-const MAX_LISTED = 120; // names in the list under the search box
+const MANY = 120; // a legend's list of more satellites than this keeps to those above the horizon
+const DRAWN_AT_ONCE = 200; // the list under the search box draws a longer one a part at a time, around what is in sight
+const SPARE_ROWS = 25; // drawn beyond that on either side
+const LIST_WANTS = 420; // px of window the list likes to have: the page moves up to give it that
 const COUNTED_FROM = 9; // a search that finds this many or more says how many
 const PAGE_ROWS = 6; // Page Up and Page Down in that list
 
@@ -64,6 +67,7 @@ export function createObjects(els, skymap, callbacks) {
   let sats = null; // createSatelliteSky(), once loaded and prepared
   let satsWanted = null; // the promise of them, once asked for
   let satNames = null; // lower-case, for the finder
+  let satOrder = null; // each satellite's place among them by name, numbers in order
   let from = readFrom(); // { lat, lon, name }, or null for the centre of the Earth
   let pass = null; // of the chosen satellite: { item, rises, sets, … }
   let photos = {};
@@ -76,6 +80,13 @@ export function createObjects(els, skymap, callbacks) {
   let index = null; // search entries, built when first needed
   let fromNote = '';
   let options = []; // entries now listed under the box
+  let drawn = [0, 0]; // which of them have a line drawn, and how high a line is
+  let rowHeight = 0;
+  let lookAgain = 0;
+  let settledAt = 0; // when the page has finished moving to make room for the list
+  const above = spacer();
+  const below = spacer();
+  const onTop = 'popover' in HTMLElement.prototype; // else the list stays within the map
   let active = -1;
 
   const picked = new Map(); // legend type → its name: only these are shown; empty shows everything
@@ -367,6 +378,22 @@ export function createObjects(els, skymap, callbacks) {
     const field = keepField && chosen ? chosen.fov : fieldFor(item);
     if (off.has(item.layer)) setLayer(item.layer, true); // asked for by name: show its kind again
     callbacks.onPick(frame(item, field), { keepZoom: keepField });
+  }
+
+  // Asked for in a list or a legend, which may be where the map is only partly in sight: the object is at its middle.
+  function goAndShow(item) {
+    go(item);
+    showMap();
+  }
+
+  function showMap() {
+    const box = els.search.closest('.skymap').getBoundingClientRect();
+    const room = window.innerHeight;
+    let by = 0;
+    if (box.height > room - 16) by = box.top + box.height / 2 - room / 2;
+    else if (box.top < 0) by = box.top - 8;
+    else if (box.bottom > room) by = box.bottom - room + 8;
+    if (by) window.scrollBy({ top: by, behavior: calm.matches ? 'auto' : 'smooth' });
   }
 
   // The pass a satellite is making, or its next one; `up` is whether it was above the horizon when this was worked out.
@@ -667,7 +694,7 @@ export function createObjects(els, skymap, callbacks) {
     fill('planets', [
       entry(disc('#ffd76a', 5), 'Sun and planets', '', 'planets:planet'),
       entry(disc('#dcbd9f', 3.4), 'Dwarf planets', '', 'planets:dwarf'),
-      goTo('Go to', [...some('planet'), ...some('dwarf')].map((p) => [p.name, () => go(p)])),
+      goTo('Go to', [...some('planet'), ...some('dwarf')].map((p) => [p.name, () => goAndShow(p)])),
     ]);
     const moons = of('moons');
     const own = moons.find((m) => m.id === 'moon');
@@ -679,7 +706,7 @@ export function createObjects(els, skymap, callbacks) {
       ...(own ? [entry(disc(own.colour, 5), 'The Moon', '', 'moons:own')] : []),
       ...types.map(([p, n]) => entry(disc(COLOUR.moon, 2.8), p.name, n, `moons:${p.id}`, `Moons of ${p.name}`)),
       ...(rest.length ? [entry(disc(COLOUR.moon, 2.8), 'Smaller worlds', rest.reduce((sum, [, n]) => sum + n, 0), 'moons:rest', 'Moons of smaller worlds')] : []),
-      ...(types.length ? [goTo('Go to the moons of', [...(own ? [['Earth', () => go(own)]] : []), ...types.map(([p]) => [p.name, () => go(p)])])] : []),
+      ...(types.length ? [goTo('Go to the moons of', [...(own ? [['Earth', () => goAndShow(own)]] : []), ...types.map(([p]) => [p.name, () => goAndShow(p)])])] : []),
     ], moons.length);
     fillKinds('small', of('small'), SMALL, (c, kind) => drawSmall(c, kind, 0, 0, 4, -0.5), COLOUR.small);
     fillKinds('craft', of('craft'), CRAFT, (c, kind) => {
@@ -767,11 +794,11 @@ export function createObjects(els, skymap, callbacks) {
     const list = [];
     for (let i = 0; i < sats.count; i += 1) if (wanted.has(sats.doc.kind[i])) list.push(i);
     let up = null;
-    if (from && list.length > MAX_LISTED) {
+    if (from && list.length > MANY) {
       up = new Set();
       for (let c = 0; c < sats.view.count; c += 1) if (wanted.has(sats.view.kind[c])) up.add(sats.view.index[c]);
     }
-    return (up ? list.filter((i) => up.has(i)) : list).map((i) => sats.item(i))
+    return (up ? list.filter((i) => up.has(i)) : list).map((i) => sats.glance(i))
       .sort((a, b) => (b.shown - a.shown) || (from ? b.height - a.height : a.name.localeCompare(b.name)))
       .map((item) => ({ name: item.name, detail: [kindText(item), farText(item)].join(' · '), item, type: typeOf(item) }));
   }
@@ -833,7 +860,7 @@ export function createObjects(els, skymap, callbacks) {
     return entries;
   }
 
-  // Everything whose name holds the text, the best match first: { entries, total }, at most MAX_LISTED entries.
+  // Everything whose name holds the text, the best match first.
   function search(text) {
     const q = plain(text);
     index ??= buildIndex();
@@ -848,37 +875,40 @@ export function createObjects(els, skymap, callbacks) {
       });
       if (best) found.push({ score: best + e.weight, name: e.name, entry: e });
     }
-    if (sats && q.length > 1) {
+    if (sats) {
       satNames ??= sats.doc.name.map((name, i) => `${plain(name)}|${plain(sats.doc.also[sats.doc.id[i]] ?? '')}|${sats.doc.id[i]}`);
       for (let i = 0; i < satNames.length; i += 1) {
         const at = satNames[i].indexOf(q);
         if (at < 0) continue;
         const kind = sats.doc.kinds[sats.doc.kind[i]];
         const starts = at === 0 || satNames[i][at - 1] === '|'; // the catalogue's own name counts as much: 'ISS (ZARYA)'
-        const whole = starts && /[| (]/.test(satNames[i][at + q.length] ?? '|');
+        const whole = starts && q.length > 1 && /[| (]/.test(satNames[i][at + q.length] ?? '|');
         const special = kind === 'station' || kind === 'science';
-        const docked = kind === 'station' && sats.item(i).with;
+        const docked = kind === 'station' && sats.glance(i).with;
         const score = (whole ? 30 : starts ? 20 : /[ |]/.test(satNames[i][at - 1]) ? 12 : 4) + (special ? 3.4 : 0.5) - (docked ? 1 : 0);
-        found.push({ score, name: sats.doc.name[i], sat: i });
+        found.push({ score, sat: i });
       }
     }
     // Equally good: satellites after the rest, in the order of their numbers (F2 before F10); the rest shortest first.
+    if (sats && !satOrder) {
+      satOrder = new Int32Array(sats.count);
+      [...sats.doc.name.keys()].sort((a, b) => inOrder.compare(sats.doc.name[a], sats.doc.name[b])).forEach((k, place) => { satOrder[k] = place; });
+    }
     const isSat = (f) => (f.sat === undefined ? 0 : 1);
-    found.sort((a, b) => b.score - a.score || isSat(a) - isSat(b)
-      || (isSat(a) ? inOrder.compare(a.name, b.name) : a.name.length - b.name.length));
-    const entries = found.slice(0, MAX_LISTED).map(({ entry: e, sat }) => {
-      if (e) return e;
-      const item = sats.item(sat);
-      return { name: item.name, detail: [kindText(item), farText(item)].join(' · '), item };
-    });
-    return { entries, total: found.length };
+    return found.sort((a, b) => b.score - a.score || isSat(a) - isSat(b)
+      || (isSat(a) ? satOrder[a.sat] - satOrder[b.sat] : a.name.length - b.name.length)).map((f) => f.entry ?? f);
+  }
+
+  // What a line of the list says. Satellites are only looked up when their line is drawn: there can be thousands.
+  function lineOf(e) {
+    if (e.sat === undefined) return e;
+    const item = sats.glance(e.sat);
+    return { name: item.name, detail: [kindText(item), farText(item)].join(' · ') };
   }
 
   function showSearch() {
-    const { entries, total } = search(els.search.value);
-    const all = total.toLocaleString('en-US');
-    showResults(entries, total > MAX_LISTED ? `First ${MAX_LISTED} of ${all}. Type more to narrow it down.`
-      : total >= COUNTED_FROM ? `${all} found` : '');
+    const entries = search(els.search.value);
+    showResults(entries, entries.length >= COUNTED_FROM ? `${entries.length.toLocaleString('en-US')} found` : '');
   }
 
   function listGroup(test, title, order = (a, b) => a.name.localeCompare(b.name), more = []) {
@@ -888,10 +918,8 @@ export function createObjects(els, skymap, callbacks) {
 
   function openList(entries, title) {
     els.search.value = '';
-    const cut = entries.length > MAX_LISTED ? ` (${MAX_LISTED} of ${entries.length.toLocaleString('en-US')})` : '';
-    showResults(entries.slice(0, MAX_LISTED), title + cut);
+    showResults(entries, entries.length >= COUNTED_FROM ? `${title} (${entries.length.toLocaleString('en-US')})` : title);
     if (!touch.matches) els.search.focus({ preventScroll: true }); // on a phone the keyboard would cover the list
-    els.search.scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' });
   }
 
   function spot({ ra, dec }) {
@@ -901,41 +929,138 @@ export function createObjects(els, skymap, callbacks) {
   function showResults(entries, title = '') {
     options = entries;
     active = -1;
+    drawn = [0, 0];
+    rowHeight = 0;
+    settledAt = performance.now() + 900;
     els.search.removeAttribute('aria-activedescendant');
-    const rows = entries.map((e, i) => {
-      const li = document.createElement('li');
-      li.id = `object-option-${i}`;
-      li.setAttribute('role', 'option');
-      li.setAttribute('aria-selected', 'false');
-      const name = document.createElement('span');
-      name.className = 'result-name';
-      name.textContent = e.name;
-      const detail = document.createElement('span');
-      detail.className = 'result-detail';
-      detail.textContent = e.detail;
-      li.append(name, detail);
-      li.addEventListener('click', () => choose(i));
-      return li;
-    });
+    const parts = [above, below];
     if (title || !entries.length) {
       const head = document.createElement('li');
       head.className = 'result-title';
       head.setAttribute('role', 'presentation');
       head.textContent = entries.length ? title : 'Nothing by that name';
-      rows.unshift(head);
+      parts.unshift(head);
     }
-    els.results.replaceChildren(...rows);
+    above.style.height = '0';
+    below.style.height = '0';
+    els.results.replaceChildren(...parts);
     els.results.hidden = false;
+    if (onTop && !els.results.matches(':popover-open')) els.results.showPopover();
     els.results.scrollTop = 0;
+    drawRows();
+    placeList();
+    // After the browser's own scrolling to the box being typed in, which would cancel this one.
+    requestAnimationFrame(() => requestAnimationFrame(makeRoom));
     els.search.setAttribute('aria-expanded', 'true');
   }
 
   function hideResults() {
+    if (els.results.hidden) return;
     options = [];
     active = -1;
+    if (onTop && els.results.matches(':popover-open')) els.results.hidePopover();
     els.results.hidden = true;
+    els.results.replaceChildren();
     els.search.setAttribute('aria-expanded', 'false');
     els.search.removeAttribute('aria-activedescendant');
+  }
+
+  // Draws the lines in sight and some either side; two empty lines stand for the rest, so the scrollbar is true.
+  function drawRows() {
+    if (els.results.hidden) return; // a last scroll event can come after the list has closed
+    const n = options.length;
+    let range = [0, n];
+    if (n <= DRAWN_AT_ONCE) {
+      if (drawn[1] === n) return;
+    } else {
+      if (!rowHeight) {
+        fillRows(0, 1);
+        rowHeight = els.results.querySelector('[role="option"]').getBoundingClientRect().height || 48;
+        drawn = [0, 0];
+      }
+      const top = Math.floor(els.results.scrollTop / rowHeight);
+      const bottom = Math.ceil((els.results.scrollTop + (els.results.clientHeight || 600)) / rowHeight);
+      if (Math.max(0, top - 5) >= drawn[0] && Math.min(n, bottom + 5) <= drawn[1]) return;
+      range = [Math.max(0, top - SPARE_ROWS), Math.min(n, bottom + SPARE_ROWS)];
+    }
+    fillRows(...range);
+    above.style.height = `${range[0] * rowHeight}px`;
+    below.style.height = `${(n - range[1]) * rowHeight}px`;
+  }
+
+  function fillRows(first, end) {
+    while (above.nextSibling !== below) above.nextSibling.remove();
+    const rows = [];
+    for (let i = first; i < end; i += 1) {
+      const { name: called, detail: about } = lineOf(options[i]);
+      const li = document.createElement('li');
+      li.id = `object-option-${i}`;
+      li.setAttribute('role', 'option');
+      li.setAttribute('aria-selected', String(i === active));
+      li.setAttribute('aria-posinset', String(i + 1));
+      li.setAttribute('aria-setsize', String(options.length));
+      li.title = called;
+      const name = document.createElement('span');
+      name.className = 'result-name';
+      name.textContent = called;
+      const detail = document.createElement('span');
+      detail.className = 'result-detail';
+      detail.textContent = about;
+      li.append(name, detail);
+      li.addEventListener('click', () => choose(i));
+      rows.push(li);
+    }
+    above.after(...rows);
+    drawn = [first, end];
+  }
+
+  // The part of the window in sight: on a phone, what the keyboard leaves.
+  function inSight() {
+    const v = window.visualViewport;
+    return v ? { top: v.offsetTop, bottom: v.offsetTop + v.height } : { top: 0, bottom: window.innerHeight };
+  }
+
+  // The list lies over the whole page, not only the map, from under the search box to the end of the window.
+  function placeList() {
+    if (!onTop || els.results.hidden) return;
+    const box = els.search.getBoundingClientRect();
+    const sight = inSight();
+    const width = Math.max(box.width, Math.min(380, document.documentElement.clientWidth - box.left - 12));
+    Object.assign(els.results.style, {
+      left: `${box.left}px`,
+      top: `${box.bottom + 4}px`,
+      width: `${width}px`,
+      maxHeight: `${Math.max(120, sight.bottom - box.bottom - 14)}px`,
+    });
+    drawRows();
+  }
+
+  // Moves the page up when there is too little window under the search box for the list.
+  function makeRoom() {
+    if (!onTop || els.results.hidden) return;
+    const box = els.search.getBoundingClientRect();
+    const sight = inSight();
+    const wanted = Math.min(els.results.scrollHeight + 20, Math.max(LIST_WANTS, (sight.bottom - sight.top) * 0.65));
+    const by = Math.min(wanted - (sight.bottom - box.bottom), box.top - sight.top - 12);
+    settledAt = performance.now() + 900;
+    if (by > 1) window.scrollBy({ top: by, behavior: calm.matches ? 'auto' : 'smooth' });
+  }
+
+  // The list goes with the box as the page scrolls, and closes when that takes the box out of sight. Not while
+  // the page is on its way to the box, or a phone's keyboard has only just covered it.
+  function onPageScroll() {
+    if (!onTop || els.results.hidden) return;
+    const box = els.search.getBoundingClientRect();
+    const sight = inSight();
+    const away = box.bottom < sight.top || box.top > sight.bottom;
+    const wait = settledAt - performance.now();
+    if (away && wait <= 0) {
+      hideResults();
+      return;
+    }
+    placeList();
+    clearTimeout(lookAgain);
+    if (away) lookAgain = setTimeout(onPageScroll, wait + 20);
   }
 
   function choose(i) {
@@ -944,12 +1069,41 @@ export function createObjects(els, skymap, callbacks) {
     hideResults();
     els.search.value = '';
     els.search.blur();
-    if (e.item) go(e.item);
+    if (e.sat !== undefined) go(sats.item(e.sat));
+    else if (e.item) go(e.item.layer === 'sats' ? sats.item(e.item.index) : e.item);
     else if (e.preset) callbacks.onPickPreset(e.preset);
     else callbacks.onPickImage(e.image);
+    showMap();
+  }
+
+  // Brings a line into sight and marks it as the one Enter picks.
+  function toRow(i) {
+    if (i < drawn[0] || i >= drawn[1]) {
+      els.results.scrollTop = i * rowHeight - els.results.clientHeight / 2;
+      drawRows();
+    }
+    for (const row of els.results.querySelectorAll('[aria-selected="true"]')) row.setAttribute('aria-selected', 'false');
+    const row = document.getElementById(`object-option-${i}`);
+    row.setAttribute('aria-selected', 'true');
+    // Not scrollIntoView, which would move the page as well.
+    const list = els.results.getBoundingClientRect();
+    const top = els.results.querySelector('.result-title')?.getBoundingClientRect().bottom ?? list.top;
+    const at = row.getBoundingClientRect();
+    if (at.top < top) els.results.scrollTop -= Math.ceil(top - at.top);
+    else if (at.bottom > list.bottom - 2) els.results.scrollTop += at.bottom - list.bottom + 2;
+    els.search.setAttribute('aria-activedescendant', row.id);
   }
 
   function wireSearch() {
+    if (onTop) els.results.popover = 'manual';
+    els.results.addEventListener('scroll', drawRows, { passive: true });
+    window.addEventListener('scroll', onPageScroll, { passive: true });
+    window.addEventListener('resize', placeList);
+    window.visualViewport?.addEventListener('scroll', onPageScroll);
+    window.visualViewport?.addEventListener('resize', () => { // the keyboard comes or goes
+      placeList();
+      if (document.activeElement === els.search) makeRoom();
+    });
     els.search.addEventListener('input', () => {
       if (plain(els.search.value)) showSearch();
       else hideResults();
@@ -980,10 +1134,7 @@ export function createObjects(els, skymap, callbacks) {
         if (ev.key === 'ArrowDown') active = active < last ? active + 1 : 0;
         else if (ev.key === 'ArrowUp') active = active > 0 ? active - 1 : last;
         else active = Math.max(0, Math.min(last, active + (ev.key === 'PageDown' ? PAGE_ROWS : -PAGE_ROWS)));
-        const rows = els.results.querySelectorAll('[role="option"]');
-        rows.forEach((row, i) => row.setAttribute('aria-selected', String(i === active)));
-        rows[active].scrollIntoView({ block: 'nearest' });
-        els.search.setAttribute('aria-activedescendant', rows[active].id);
+        toRow(active);
       }
     });
   }
@@ -995,6 +1146,14 @@ const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-we
 
 function capital(text) {
   return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+// Stands in the list for the lines that are not drawn.
+function spacer() {
+  const li = document.createElement('li');
+  li.className = 'result-spacer';
+  li.setAttribute('role', 'presentation');
+  return li;
 }
 
 // Letters and digits only, lower case, accents and ʻokina dropped: what a name is compared by.
