@@ -1,0 +1,29 @@
+name: Collect solar-system positions
+
+# Runs tools/solar on a GitHub runner, which can reach JPL and the NASA Exoplanet Archive. It reads
+# public data only: no AWS sign-in, no secrets, and it changes nothing in the repository or on the site.
+# The result is printed to the log and kept as an artifact, to be reviewed and committed in a pull request.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [solar-system]
+    paths: ["tools/solar/**", ".github/workflows/solar-data.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: solar-data
+  cancel-in-progress: true
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python tools/solar/survey.py small
