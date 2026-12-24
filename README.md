@@ -72,15 +72,24 @@ every lookup.
 
 ## The sky map
 
-The image panel opens on a **Sky map** tab (`app/js/skymap.js`). From 1100 px wide the map has its
-own column instead, in one row with the picture: its controls (FoV, **Explore this field**, centre,
-the Webb list) on top of it, level with the picture's buttons, its help below it and the legends below both. The
-SIMBAD table sits below them at every width, so the plates can be as large as the window's height
-allows, and the survey cutout is fetched at the size the picture is shown (800 to 1600 px). The map is the celestial sphere drawn on a
+The image panel opens on a **Sky map** tab (`app/js/skymap.js`). From 1100 px wide the viewer chooses the
+layout with the two buttons at the right, and the browser remembers it (`localStorage['samaa.layout']`):
+
+- **Side by side** (the default): the map in its own column, in one row with the picture.
+- **Tabs**: the map and the picture take turns in one frame as wide as the page and nearly as high as the
+  window. The map zooms in until the sky fills the frame, and the pictures are cut to the frame's shape:
+  the chosen FoV is their height, and they take in more sky on both sides (the caption gives both sizes).
+  When the layout or the window's shape changes, the pictures are fetched once in the new shape, and the
+  ones on show stay until those arrive.
+
+In both, the map's controls (FoV, **Explore this field**, centre, the Webb list) are on top of it and its
+help and legends below. The SIMBAD table sits below at every width, so the plates can be as large as the
+window's height allows, and the survey cutout is fetched at the size the picture is shown (a square of 800
+to 1600 px, or a wide one with no more pixels than that). The map is the celestial sphere drawn on a
 canvas as seen from inside, north up and east left like the cutouts, with Hipparcos stars to
 magnitude 6, the IAU constellation figures, the Milky Way and every preset as an atlas symbol.
-The centre is always the target and a gold frame outlines the exact field a cutout of the current
-FoV covers. Drag to turn the sky, scroll or pinch to zoom, click a symbol to go to that preset, drag
+The centre is always the target and a gold frame outlines the exact field a square cutout of the
+current FoV covers. Drag to turn the sky, scroll or pinch to zoom, click a symbol to go to that preset, drag
 a frame corner or use the slider to change the FoV; **Explore this field** runs the query and
 switches to the **Image** tab. The map and the RA / Dec / FoV inputs follow each other:
 anything chosen on the map is written to the form as a Custom position (or selects the preset whose
