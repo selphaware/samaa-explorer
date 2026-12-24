@@ -36,4 +36,5 @@ with sync_playwright() as pw:
 print('CUTOUT CHECK', 'OK' if ok else 'FAILED')
 import base64, gzip
 for f in sorted(OUT.glob('c*.png')):
-    i = Image.open(f).convert('RGB').resize((1024, 600)); o = io.BytesIO(); i.save(o, 'JPEG', quality=70); print(f"FILE|{f.stem}.jpg|{base64.b64encode(gzip.compress(o.getvalue())).decode()}")
+    i = Image.open(f).convert('RGB').crop((770, 280, 1536, 900)); o = io.BytesIO(); i.save(o, 'JPEG', quality=72); t = base64.b64encode(gzip.compress(o.getvalue())).decode()
+    for k in range(0, len(t), 30000): print(f"FILE|{f.stem}.jpg|{t[k:k+30000]}", flush=True)
