@@ -1404,10 +1404,14 @@ input[aria-invalid="true"] {
   top: 10px;
   left: 10px;
   z-index: 1; /* its list over the filter's button */
-  width: min(250px, calc(100% - 66px));
+  display: flex;
+  flex-direction: column;
+  width: min(270px, calc(100% - 66px));
+  max-height: calc(100% - 20px); /* the list ends within the map, however small that is */
 }
 
 .object-finder input {
+  flex: none;
   width: 100%;
   height: 34px;
   padding: 0 10px;
@@ -1424,10 +1428,14 @@ input[aria-invalid="true"] {
 }
 
 .object-results {
-  max-height: 300px;
+  min-height: 0;
+  max-height: 480px;
   margin: 4px 0 0;
-  padding: 4px 0;
+  padding: 0 0 4px;
   overflow-y: auto;
+  overscroll-behavior: contain; /* at its end the page stays where it is */
+  scroll-padding-top: 34px; /* the title's height, so the arrow keys bring a name out from under it */
+  scrollbar-color: var(--rule-strong) transparent;
   border: 1px solid var(--rule-strong);
   border-radius: 3px;
   background: rgba(8, 13, 36, 0.97);
@@ -1454,6 +1462,14 @@ input[aria-invalid="true"] {
 .result-detail {
   color: var(--muted);
   font-size: 12px;
+}
+
+/* How many there are stays in sight while the list scrolls. */
+.object-results .result-title {
+  position: sticky;
+  top: 0;
+  padding: 8px 10px 6px;
+  background: var(--night);
 }
 
 .body-hint {

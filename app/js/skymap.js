@@ -151,6 +151,9 @@ export function createSkyMap(els, callbacks) {
   let onScreenSats = { n: 0, i: new Int32Array(0), x: new Float32Array(0), y: new Float32Array(0) };
   let tracked = null; // the satellite kept in the centre as it moves
   let describeBody = (body) => body.name;
+  let statusOf = () => [];
+  let loadProblem = ''; // what of the chart itself could not be loaded, in the note over the map
+  let saying = 0;
   let onScreenOutlines = []; // { webb, pts: [[sx, sy], …][] } for hit-testing inside an outline
   let size = { w: 0, h: 0, dpr: 1 };
   let active = false;
@@ -226,14 +229,28 @@ export function createSkyMap(els, callbacks) {
       exo = list;
       invalidate();
     },
-    /** The satellites (satellites.js), whose `view` is read at every drawing; null for none. */
-    setSatellites(source) {
+    /**
+     * The satellites (satellites.js), whose `view` is read at every drawing; null for none. `status` gives the
+     * lines to put under the chosen one's name.
+     */
+    setSatellites(source, status) {
       sats = source;
+      if (status) statusOf = status;
       invalidate();
     },
     /** The horizon of the place satellites are seen from: the point overhead (unit vector) and its name, or null. */
     setHorizon(zenith, name = '') {
       horizon = zenith && { path: greatCircle(zenith, 360), pole: zenith, name };
+    },
+    /** Something to know about what was just asked for, over the map for a few seconds. */
+    say(text) {
+      clearTimeout(saying);
+      els.note.textContent = text;
+      els.note.hidden = false;
+      saying = setTimeout(() => {
+        els.note.textContent = loadProblem;
+        els.note.hidden = !loadProblem;
+      }, 10000);
     },
     /** Turn to a point (unit vector) and show the whole sky around it, e.g. straight up. */
     lookAt([x, y, z]) {
@@ -265,7 +282,7 @@ export function createSkyMap(els, callbacks) {
     },
     /** Pixels per degree at the centre, and whether satellites are on screen: how often to redraw. */
     motion() {
-      return { scale: radiusPx() * DEG, moving: active && layers.sats && onScreenSats.n > 0 };
+      return { scale: radiusPx() * DEG, moving: active && layers.sats && (onScreenSats.n > 0 || Boolean(tracked)) };
     },
     /** Show or hide a legend's objects: targets, telescopes, planets, moons, small, craft, exo or sats. */
     setLayer(name, on) {
@@ -355,8 +372,9 @@ export function createSkyMap(els, callbacks) {
       if (r.status === 'rejected') failed.push(['stars', 'constellations', 'Milky Way'][i]);
     });
     if (failed.length) {
-      els.note.textContent = `Part of the star chart could not be loaded (${failed.join(', ')}). `
+      loadProblem = `Part of the star chart could not be loaded (${failed.join(', ')}). `
         + 'Coordinates, presets and the field frame still work.';
+      els.note.textContent = loadProblem;
       els.note.hidden = false;
     }
     mwKey = '';
@@ -580,8 +598,8 @@ export function createSkyMap(els, callbacks) {
     const cx = w / 2;
     const cy = h / 2;
     if (tracked && !flight && !gesture) {
-      if (tracked.shown) Object.assign(view, toRaDec(tracked));
-      else tracked = null; // it has set
+      if (tracked.placed) Object.assign(view, toRaDec(tracked)); // below the horizon too
+      else tracked = null;
     }
     const R = radiusPx();
     const B = basis();
@@ -1405,7 +1423,7 @@ export function createSkyMap(els, callbacks) {
     }
     onScreenSats.n = n;
     inView += n;
-    if (chosen?.shown) drawTrack(chosen, B, R);
+    if (chosen?.placed) drawTrack(chosen, B, R);
     ctx.lineWidth = Math.min(1.6, 0.8 * grow);
     for (const name of SAT_KINDS) {
       const k = kinds.indexOf(name);
@@ -1419,6 +1437,36 @@ export function createSkyMap(els, callbacks) {
     }
     ctx.globalAlpha = 1;
     nameSatellites(chosen, kinds, placed, frame);
+    if (chosen?.placed && !chosen.shown) drawBelow(chosen, B, R, placed, frame);
+  }
+
+  // The chosen satellite while it is below the horizon: hollow, in its direction through the Earth.
+  function drawBelow(item, B, R, placed, frame) {
+    const p = project(item, B, R);
+    if (!p.front) return;
+    ctx.strokeStyle = SAT_STYLE[item.kind].colour;
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(p.sx - 3.5, p.sy - 3.5, 7, 7);
+    ctx.strokeStyle = STYLE.bodySelected;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.arc(p.sx, p.sy, 9, 0, TAU);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    nameChosen(item, p, placed, frame);
+  }
+
+  // The chosen satellite's name and, under it, what there is to say about where it is.
+  function nameChosen(item, { sx, sy }, avoid, frame) {
+    const centred = Math.hypot(sx - size.w / 2, sy - size.h / 2) < 3;
+    let y = sy + (centred ? (frame.inner ? 38 : frame.box + 16) : 24);
+    ctx.font = `600 12.5px ${FONT_UI}`;
+    drawText(item.name, sx, y, STYLE.bodySelected, avoid, 1, 'center', true);
+    ctx.font = `12px ${FONT_UI}`;
+    for (const text of statusOf(item)) {
+      y += 16;
+      drawText(text, sx, y, STYLE.satLabel, avoid, 1, 'center', true);
+    }
   }
 
   function nameSatellites(chosen, kinds, placed, frame) {
@@ -1443,8 +1491,7 @@ export function createSkyMap(els, callbacks) {
       const spot = { body: item, sx: onScreenSats.x[k], sy: onScreenSats.y[k], r: 4 };
       if (isIt || hovered === item) ring(spot.sx, spot.sy);
       if (isIt && Math.hypot(spot.sx - cx, spot.sy - cy) < 3) {
-        ctx.font = `600 12.5px ${FONT_UI}`;
-        drawText(item.name, cx, cy + (frame.inner ? 38 : frame.box + 16), STYLE.bodySelected, avoid, 1, 'center', true);
+        nameChosen(item, spot, avoid, frame);
       } else if (isIt || ((few || kind === 'station') && !item.with)) {
         ctx.font = `${isIt || kind === 'station' ? '600 12.5px' : '12px'} ${FONT_UI}`;
         labelBeside(spot, item.name, avoid, isIt ? STYLE.bodySelected : kind === 'station' ? '#ffffff' : STYLE.satLabel, Boolean(isIt));
@@ -1454,16 +1501,25 @@ export function createSkyMap(els, callbacks) {
   }
 
   // The chosen satellite's way across the sky, before and after this moment.
+  // The part below the horizon is dashed, and only drawn while the satellite is there.
   function drawTrack(item, B, R) {
     ctx.strokeStyle = STYLE.satTrack;
     ctx.lineWidth = 1.4;
+    tracePath(sats.track(item), B, R);
+    if (item.shown) return;
+    ctx.setLineDash([3, 5]);
+    tracePath(sats.track(item, false), B, R);
+    ctx.setLineDash([]);
+  }
+
+  function tracePath(points, B, R) {
     ctx.beginPath();
     let run = [];
     const flush = () => {
       if (run.length > 6) tracePolyline(new Float32Array(run), B, R);
       run = [];
     };
-    for (const p of sats.track(item)) {
+    for (const p of points) {
       if (p) run.push(p.x, p.y, p.z);
       else flush();
     }

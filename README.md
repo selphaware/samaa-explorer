@@ -246,9 +246,14 @@ stays in that browser), or the centre of the Earth, from where every satellite i
 place on the ground only what is above its horizon is drawn, with the horizon as a dashed line; **Look straight
 up** turns the map to the point overhead. Planets and the Moon use the same place.
 
-**Following one.** Choosing a satellite frames it and the map moves with it. If it is below the horizon the page
-says when its next good pass begins, how high it gets and where. The survey pictures cannot show a satellite,
-only the sky behind it, and the caption says so.
+**Finding one.** The box on the map lists every match, up to 120, with a count when there are nine or more
+(satellites of one family in the order of their numbers). The list scrolls by wheel, scrollbar, finger, arrow
+keys and Page Up / Page Down without moving the page, and closes on Esc or a press anywhere else.
+
+**Following one.** Choosing a satellite always goes to it, and the map moves with it. Most are below the horizon
+at any moment: such a one is drawn hollow, in its direction through the Earth, with the time it next rises under
+its name; the page also says how high its next good pass gets. The survey pictures cannot show a satellite, only
+the sky behind it, and the caption says so.
 
 **Where orbits come from.** `.github/workflows/live-data.yml` runs every six hours: `tools/live/satellites.py`
 makes one request to [CelesTrak](https://celestrak.org/) for the active satellites, and `tools/live/upload.py`
