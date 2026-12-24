@@ -5,18 +5,19 @@
 //
 // The result is what hips2fits returns for the same frame: a square of `size` pixels, gnomonic (TAN) around the
 // frame's centre, north up, turned anticlockwise by frame.rotation degrees. Every pixel's place on the sky is
-// computed exactly and read from the tiles between their four nearest pixels, so no seams or approximations.
+// computed exactly and its colour read between the four nearest pixels of the tiles. Two differences from hips2fits:
+// it stretches each picture's contrast, these keep the survey's own colours; and it centres half a pixel off.
 
 import { fetchFromService, ServiceError } from './services/http.js';
 
-export const SERVICE = 'The CDS survey tiles';
+export const SERVICE = 'the CDS survey tiles';
 const HOST = 'https://alasky.cds.unistra.fr';
 // Where each HiPS the page uses keeps its tiles, its deepest order and its file type, from the CDS MocServer's
 // record of it (December 2026). All five are cut in equatorial coordinates (ICRS), with 512-pixel tiles.
 const TILES = {
-  'CDS/P/DSS2/color': { path: 'DSS/DSSColor', order: 9, type: 'jpg' },
+  'CDS/P/DSS2/color': { path: 'DSS/DSSColor', order: 9, type: 'jpg', wholeSky: true },
   'CDS/P/PanSTARRS/DR1/color-z-zg-g': { path: 'Pan-STARRS/DR1/color-z-zg-g', order: 11, type: 'jpg' },
-  'CDS/P/2MASS/color': { path: '2MASS/Color', order: 9, type: 'jpg' },
+  'CDS/P/2MASS/color': { path: '2MASS/Color', order: 9, type: 'jpg', wholeSky: true },
   'CDS/P/JWST/EPO': { path: 'JWST-outreach/CDS_P_JWST_EPO', order: 14, type: 'png' },
   'CDS/P/Rubin/FirstLook': { path: 'Rubin/CDS_P_Rubin_FirstLook', order: 12, type: 'png' },
 };
@@ -152,10 +153,10 @@ export function tileUrl(hips, order, n) {
 }
 
 // A tile's pixels, or null where the survey has none (the server answers 404 there).
-async function loadTile(url, signal) {
+async function loadTile(url) {
   let blob;
   try {
-    blob = await fetchFromService(url, { service: SERVICE, readBody: (r) => r.blob(), timeoutMs: TILE_TIMEOUT_MS, signal });
+    blob = await fetchFromService(url, { service: SERVICE, readBody: (r) => r.blob(), timeoutMs: TILE_TIMEOUT_MS });
   } catch (err) {
     if (err.status === 404) return null;
     throw err;
@@ -175,12 +176,12 @@ function canvasOf(size) {
 
 /**
  * A Blob of `size` × `size` pixels showing `frame` ({ ra, dec, fov, rotation }) of a HiPS: a JPEG on black, or
- * a PNG with the empty sky transparent (format 'png'). Rejects with a ServiceError if a tile cannot be had, or
- * if the survey has nothing there.
+ * a PNG with the empty sky transparent (format 'png'). Where the survey does not reach, the picture is empty, as
+ * hips2fits's is. Rejects with a ServiceError if the tiles cannot be had.
  */
-export async function drawFromHips(hips, frame, size, { format = 'jpg', signal, finer = 0 } = {}) {
+export async function drawFromHips(hips, frame, size, { format = 'jpg' } = {}) {
   const t = TILES[hips];
-  let order = Math.min(t.order, orderFor(frame.fov, size, t.order) + finer);
+  let order = orderFor(frame.fov, size, t.order);
   let wanted = tilesFor(frame, size, order);
   while (wanted.length > MAX_TILES && order > 3) {
     order -= 1;
@@ -189,9 +190,9 @@ export async function drawFromHips(hips, frame, size, { format = 'jpg', signal, 
   const side = 2 ** order;
   const store = new Map(); // (face, tu, tv) as one number → the tile's pixels
   const place = (face, tu, tv) => (face * side + tv) * side + tu;
-  const loaded = await Promise.all(wanted.map(({ n }) => loadTile(tileUrl(hips, order, n), signal)));
+  const loaded = await Promise.all(wanted.map(({ n }) => loadTile(tileUrl(hips, order, n))));
   wanted.forEach(({ face, tu, tv }, i) => store.set(place(face, tu, tv), loaded[i]));
-  if (!loaded.some(Boolean)) throw new ServiceError(SERVICE, 'response', `${SERVICE} have no picture of this part of the sky`);
+  if (t.wholeSky && !loaded.some(Boolean)) throw new ServiceError(SERVICE, 'http', `${SERVICE} returned HTTP 404`, { status: 404 });
 
   const canvas = canvasOf(size);
   const c = canvas.getContext('2d');
@@ -253,8 +254,9 @@ export async function drawFromHips(hips, frame, size, { format = 'jpg', signal, 
     : new Promise((resolve) => { canvas.toBlob(resolve, type, 0.92); });
 }
 
-// Where a tile keeps the pixel u to the north-east and v to the north-west of its southern corner. (Checked
-// against hips2fits's own cutouts and star positions: see tools or README.)
+// Where a tile keeps the pixel u to the north-east and v to the north-west of its southern corner: that corner
+// comes first, and a row runs north-west. (Of the eight ways to lay a square out, the one that reproduces
+// hips2fits's cutouts.)
 function pixelIn(u, v) {
   return u * TILE + v;
 }
