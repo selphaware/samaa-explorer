@@ -12,9 +12,6 @@ on:
         type: choice
         options: [final, sheet]
         default: final
-  push:
-    branches: [solar-system]
-    paths: ["tools/photos/**"]
 
 permissions:
   contents: read

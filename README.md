@@ -180,6 +180,50 @@ as a HiPS at CDS, so hips2fits cannot cut them. The only Roman sets in the CDS r
 *simulated* skies (OpenUniverse 2024, Roman data challenges), which this page will not show as real
 images. Roman can be added the same way once CDS publishes a real Roman HiPS.
 
+## Planets, moons, spacecraft and other stars' planets
+
+The same sky map shows what moves. Each kind of object has its own legend under the map, with a switch that
+shows or hides it (remembered per browser):
+
+| Legend | What is in it |
+|---|---|
+| Planets | the Sun, the eight planets less the Earth, and the five dwarf planets |
+| Moons | every moon JPL publishes positions for: the Moon, those of Mars, Jupiter, Saturn, Uranus, Neptune and Pluto, and five of smaller worlds |
+| Spacecraft | space telescopes, planet and asteroid explorers, craft leaving the solar system, Sun and solar-wind watchers, spent rocket stages; landers and orbiters are found at their planet |
+| Asteroids and comets | a chosen list (`tools/solar/bodies.csv`), not the million-odd known |
+| Stars with planets | every host star in the NASA Exoplanet Archive |
+
+A planet's moons sit on top of it on the wide sky, so they are counted beside its name (`Jupiter +115 moons`)
+until the map is close enough to part them. **Find** on the map takes any name (a planet of another star, a
+galaxy or a telescope image too). Under the map, **Now** follows the clock; a date can be chosen instead,
+inside the span the data covers.
+
+**Where positions come from.** `tools/solar/build.py` asks JPL Horizons, once, for everything between
+1 December 2026 and 1 January 2030, and writes it as Chebyshev pieces (planets, spacecraft, far-out moons) or
+fitted precessing ellipses (close-in moons): `app/data/sky/solar.json` and `moons.json`. `app/js/solar.js`
+evaluates them in the browser, so the page never calls JPL. Directions are ICRF, from the centre of the Earth,
+with light time included. The Moon can appear up to 1° away from there for a real observer; nothing else is
+near enough for that to show at the map's scale.
+
+**How it is checked.** Every fit is compared with JPL's own positions when it is made, and the run also collects
+positions at random moments the fits never saw (`check.json`, in the run's artifact). Compared with what the
+page computes for those moments, planets were within 0.5″, everything else typically within 1″ and at worst
+about 3″. For a few minutes around a close flyby of the Earth a spacecraft can be up to 0.2° out (a fixed 40 km
+of error looks larger from nearby); `miss` in the file gives each object's worst case.
+
+**Limits worth knowing.** JPL publishes some spacecraft tracks only a few weeks or months ahead; past that the
+craft leaves the map and the finder says when its track ended. JPL has no current position for Saturn's moon
+Daphnis, so it is missing. Satellites in Earth orbit (Hubble, the space station, Starlink) are not here: where
+they appear depends on where you stand.
+
+To refresh the data, run the **Collect solar-system positions** workflow, download its `solar-data` artifact and
+commit `solar.json`, `moons.json` and `exoplanets.json` in a pull request. To extend the span, change `T0` and
+`SPAN` in `build.py` first.
+
+**Photographs.** Exploring a planet, moon or asteroid that NASA has photographed shows the photograph first; the
+survey picture of the sky behind it is one click away. The list is `tools/photos/photos.csv` (NASA image
+numbers); the **Fetch planet and moon photographs** workflow downloads and crops them.
+
 ## Acknowledgements
 
 - This research made use of hips2fits, a service provided by CDS.

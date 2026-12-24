@@ -44,6 +44,11 @@
   --webb-bright: #e4d8ff;
   --rubin: #6edec4;
   --rubin-bright: #c4fbe9;
+  --planet: #ffe9b8;
+  --moon: #cfd6ea;
+  --craft: #ff9d7a;
+  --small: #c6b18c;
+  --exo: #a9e37c;
   --error: #ffb9ab;
   --error-bg: #3a1624;
   --error-rule: #7d3243;
@@ -987,25 +992,230 @@ input[aria-invalid="true"] {
   }
 }
 
-.skymap-legend {
+/* The date and time of the planets and moons drawn. */
+.sky-time {
   display: flex;
   flex-wrap: wrap;
   grid-column: 1 / -1;
-  gap: 4px 18px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.sky-time[hidden] {
+  display: none;
+}
+
+.sky-time-label {
+  color: var(--planet);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.sky-time-set {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sky-time button,
+.sky-time input {
+  height: 34px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 3px;
+  background: var(--lapis);
+  color: var(--vellum);
+  font: inherit;
+  font-size: 13px;
+}
+
+.sky-time button {
+  padding: 0 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sky-time button:hover {
+  border-color: var(--gold);
+}
+
+.sky-time button[aria-pressed="true"] {
+  border-color: var(--gold);
+  background: var(--raised);
+  color: var(--gold-bright);
+}
+
+.sky-time input {
+  width: 12.5rem;
+  padding: 0 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sky-time-note {
+  flex: 1 1 100%;
   color: var(--muted);
   font-size: 12.5px;
 }
 
-.skymap-legend li {
+.sky-time-note[data-outside="true"] {
+  color: var(--error);
+}
+
+/* One legend for each kind of object: its switch and name on the left, its symbols on the right. */
+.skymap-legend {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--rule);
+  font-size: 12.5px;
+}
+
+.legend-group {
+  display: grid;
+  grid-template-columns: 11.5rem minmax(0, 1fr);
+  gap: 2px 14px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.legend-group[hidden] {
+  display: none;
+}
+
+.legend-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-self: start;
+  gap: 0 9px;
+  min-height: 26px;
+  color: var(--vellum);
+  cursor: pointer;
+}
+
+.legend-title {
+  font-weight: 600;
+}
+
+.legend-count {
+  flex: 1 1 100%;
+  margin-left: 39px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.legend-count:empty {
+  display: none;
+}
+
+.legend-switch input {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 17px;
+  margin: 0;
+  border: 1px solid var(--rule-strong);
+  border-radius: 9px;
+  background: var(--night);
+  appearance: none;
+  cursor: pointer;
+}
+
+.legend-switch input::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform 0.15s ease;
+}
+
+.legend-switch input:checked {
+  border-color: var(--tone, var(--gold));
+  background: color-mix(in srgb, var(--tone, var(--gold)) 34%, var(--night));
+}
+
+.legend-switch input:checked::after {
+  background: var(--tone, var(--gold));
+  transform: translateX(13px);
+}
+
+.legend-switch input:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: 2px;
+}
+
+.legend-group[data-layer="planets"] { --tone: var(--planet); }
+.legend-group[data-layer="moons"] { --tone: var(--moon); }
+.legend-group[data-layer="craft"] { --tone: var(--craft); }
+.legend-group[data-layer="small"] { --tone: var(--small); }
+.legend-group[data-layer="exo"] { --tone: var(--exo); }
+.legend-group[data-layer="telescopes"] { --tone: var(--webb); }
+
+.legend-group ul {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+}
+
+.legend-group[data-off="true"] ul {
+  opacity: 0.42;
+}
+
+.legend-group li {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-height: 26px;
 }
 
-.skymap-legend svg {
+.legend-group li button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  margin-left: -3px;
+  padding: 0 3px 0 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.legend-group li button:hover {
+  color: var(--gold-bright);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.legend-sub {
+  margin: 0 2px 0 4px;
+  color: var(--vellum);
+}
+
+.legend-n {
+  color: var(--vellum);
+  font-variant-numeric: tabular-nums;
+}
+
+.legend-problem {
+  color: var(--error);
+}
+
+.legend-symbol {
+  flex: none;
+  width: 22px;
+  height: 16px;
+}
+
+.legend-group svg {
   width: 16px;
   height: 16px;
   fill: none;
@@ -1013,12 +1223,85 @@ input[aria-invalid="true"] {
   stroke-width: 1.2;
 }
 
-.skymap-legend .legend-webb svg {
+.legend-group .legend-webb svg {
   stroke: var(--webb);
 }
 
-.skymap-legend .legend-rubin svg {
+.legend-group .legend-rubin svg {
   stroke: var(--rubin);
+}
+
+/* The finder, on the map's top left corner; its results open over the map. */
+.object-finder {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  width: min(250px, calc(100% - 66px));
+}
+
+.object-finder input {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 3px;
+  background: rgba(8, 13, 36, 0.82);
+  color: var(--vellum);
+  font: inherit;
+  font-size: 13.5px;
+}
+
+.object-finder input:focus-visible {
+  border-color: var(--gold);
+}
+
+.object-results {
+  max-height: 300px;
+  margin: 4px 0 0;
+  padding: 4px 0;
+  overflow-y: auto;
+  border: 1px solid var(--rule-strong);
+  border-radius: 3px;
+  background: rgba(8, 13, 36, 0.97);
+  list-style: none;
+  font-size: 13px;
+}
+
+.object-results li {
+  display: flex;
+  flex-direction: column;
+  padding: 5px 10px;
+}
+
+.object-results [role="option"] {
+  cursor: pointer;
+}
+
+.object-results [role="option"]:hover,
+.object-results [aria-selected="true"] {
+  background: var(--raised);
+}
+
+.result-title,
+.result-detail {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.body-hint {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--planet);
+  font-size: 13px;
+}
+
+.body-hint[hidden] {
+  display: none;
+}
+
+/* A photograph is not measured against the frame's graduations. */
+.image-panel[data-source="photo"] .image-frame {
+  background-image: none;
 }
 
 /* ---- objects panel head: row count + sort ---- */
@@ -1503,6 +1786,48 @@ input[aria-invalid="true"] {
 
   .fov-control output {
     min-width: 6.5em;
+  }
+
+  .legend-group {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 9px 0;
+  }
+
+  .legend-switch {
+    min-height: 32px;
+  }
+
+  .legend-count {
+    flex: 0 1 auto;
+    margin-left: 0;
+  }
+
+  .legend-group li,
+  .legend-group li button {
+    min-height: 34px;
+  }
+
+  .object-finder input,
+  .sky-time input {
+    font-size: 16px; /* smaller makes iPhones zoom the page in */
+  }
+
+  .sky-time button,
+  .sky-time input {
+    height: 42px;
+  }
+
+  .sky-time-set {
+    flex: 1 1 100%;
+  }
+
+  .sky-time button {
+    flex: 1 1 0;
+  }
+
+  .sky-time input {
+    flex: 1 1 100%;
+    order: 1;
   }
 
   .skymap-readout #skymap-readout {

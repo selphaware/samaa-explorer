@@ -1,7 +1,8 @@
 // UI wiring: preset library → form → validation → image + catalogue panels, with loading, error and
 // empty states. A Custom position is remembered in localStorage; every view is mirrored in the URL hash.
 // All network access goes through the service adapters; this module never builds a service URL itself.
-// When a Webb (JWST) or Rubin image lies in the field, Explore fetches it as well and shows it first.
+// When a Webb (JWST) or Rubin image lies in the field, Explore fetches it as well and shows it first. When the
+// field is framed on a planet, moon or other body NASA has photographed, its photograph comes before those.
 import { loadPresets, DEFAULT_PRESET_ID } from './presets.js';
 import { SURVEYS, DEFAULT_SURVEY, CREDIT as HIPS2FITS_CREDIT, fetchCutout } from './services/hips2fits.js';
 import { coneSearch, fieldCensus } from './services/simbad.js';
@@ -10,6 +11,7 @@ import {
   loadPictures, imagesInField, choosePicture, pictureFrame, maskPicture, TELESCOPES, PICTURE_SIZE_PX,
 } from './webb.js';
 import { drawFromTiles } from './tiles.js';
+import { createObjects } from './objects.js';
 
 const IMAGE_SIZE_PX = 800; // survey cutouts: at least this, more when the picture is shown larger
 const IMAGE_SIZE_MAX_PX = 1600;
@@ -48,6 +50,8 @@ const ui = {
   sourceWebb: $('#source-webb'),
   sourceRubin: $('#source-rubin'),
   sourceSurvey: $('#source-survey'),
+  sourcePhoto: $('#source-photo'),
+  skyTime: $('#sky-time'),
   viewMap: $('#view-map'),
   viewImage: $('#view-image'),
   image: $('#sky-image'),
@@ -68,7 +72,7 @@ const ui = {
   mapNotes: $('#map-notes'),
   imageTools: $('#image-panel .image-tools'),
   skymapHelp: $('#skymap-tools .skymap-help'),
-  skymapLegend: $('#skymap-tools .skymap-legend'),
+  skymapLegend: $('#skymap-legend'),
   skymapLive: $('#skymap-live'),
   mapFigure: $('#map-figure'),
   mapFrame: $('#map-frame'),
@@ -116,6 +120,7 @@ let libraryProblem = ''; // stays in #form-error next to any validation message
 let presetSearchText = new Map(); // preset id → "label\nmain_id", lower-cased, for the filter
 let customSet = readStoredCustom();
 const skymap = startSkyMap(); // null if the map could not start; the form works without it
+const objects = startObjects(); // planets, moons, spacecraft, stars with planets; null without the map
 
 // ---- setup ----
 
@@ -152,6 +157,7 @@ ui.webb.addEventListener('change', () => {
 ui.sourceWebb.addEventListener('click', () => showSource('webb'));
 ui.sourceRubin.addEventListener('click', () => showSource('rubin'));
 ui.sourceSurvey.addEventListener('click', () => showSource('survey'));
+ui.sourcePhoto.addEventListener('click', () => showSource('photo'));
 ui.marksToggle.addEventListener('click', () => {
   const show = ui.imagePanel.dataset.marks === 'off';
   setMarks(show);
@@ -208,6 +214,7 @@ async function start() {
     }
     renderPictureOptions();
     skymap?.setWebb(images);
+    objects?.setImages(images);
   });
   try {
     library = await loadPresets();
@@ -242,6 +249,7 @@ function renderPresetOptions({ presets, categories }) {
   presetSearchText = new Map(presets.map((p) => [p.id, `${p.label}\n${p.main_id}`.toLowerCase()]));
   ui.preset.append(...groups.values());
   skymap?.setPresets(presets);
+  objects?.setPresets(presets);
 }
 
 function applyDefaultSelection() {
@@ -341,6 +349,7 @@ function telescopeImages(values) {
 
 // Keeps the image list and the hint under the form in step with the field the form describes.
 function syncWebb(values = formValues()) {
+  objects?.describeForm(values);
   if (!pictureImages().length) return;
   const framed = framedWebb(values);
   ui.webb.value = framed ? framed.id : '';
@@ -489,7 +498,7 @@ async function explore() {
   setView('image');
 
   const survey = SURVEYS.find((s) => s.id === ui.survey.value) ?? { id: ui.survey.value, label: ui.survey.value };
-  const view = { ...values, radius: values.fov / 2, survey, target: activeTarget() };
+  const view = { ...values, radius: values.fov / 2, survey, target: activeTarget(), body: objects?.inForm(values) ?? null };
   // Written as the requests go out, so a failing service still leaves a URL to retry.
   writeLink(view);
 
@@ -564,12 +573,55 @@ function startSkyMap() {
       onPick: pickFromMap,
       onPickPreset: pickPresetFromMap,
       onPickWebb: (id) => pickWebb(id, { fromMap: true }),
+      onPickBody: (id) => objects?.pick(id),
       onExplore: () => explore(),
     });
   } catch {
     ui.viewMap.hidden = true;
     return null;
   }
+}
+
+// The solar system's objects and the stars with planets: legends, date and time, and the finder on the map.
+function startObjects() {
+  if (!skymap) {
+    ui.skyTime.hidden = true;
+    return null;
+  }
+  return createObjects({
+    search: $('#object-search'),
+    results: $('#object-results'),
+    legend: $('#skymap-legend'),
+    now: $('#time-now'),
+    back: $('#time-back'),
+    on: $('#time-on'),
+    at: $('#time-at'),
+    timeNote: $('#sky-time-note'),
+    hint: $('#body-hint'),
+  }, skymap, {
+    onPick: (values, { keepZoom }) => frameObject(values, { animate: true, refit: !keepZoom }),
+    onMoved: (values) => frameObject(values),
+    onPickPreset: (id) => {
+      ui.preset.value = id;
+      applySelection(true);
+      setFormError('');
+    },
+    onPickImage: (id) => pickWebb(id),
+    onTimeChanged: () => syncWebb(),
+    isFramed: ({ ra, dec, fov }) => {
+      const now = formValues();
+      return Boolean(now) && Math.abs(now.ra - ra) < 2e-5 && Math.abs(now.dec - dec) < 2e-5 && Math.abs(now.fov - fov) < 1e-6;
+    },
+    mayFollow: () => !busy && !ui.form.contains(document.activeElement),
+  });
+}
+
+// An object chosen on the map, in its legend or by name is framed as a Custom position.
+function frameObject(values, motion) {
+  fillInputs(values);
+  rememberCustom();
+  setFormError('');
+  syncMap(motion);
 }
 
 // Which view the image panel shows: 'map' (pick a field) or 'image' (the cutout and its caption).
@@ -594,7 +646,7 @@ function placeLayout() {
   if (sideBySide) {
     ui.mapFigure.prepend(ui.skymapTools);
     ui.mapFrame.append(ui.skymapBox);
-    ui.mapNotes.append(ui.skymapHelp, ui.skymapLegend);
+    ui.mapNotes.append(ui.skyTime, ui.skymapLegend, ui.skymapHelp);
     ui.mapPanel.hidden = false;
     ui.mapPanel.dataset.placed = 'true';
     document.body.dataset.layout = 'side-by-side';
@@ -602,8 +654,7 @@ function placeLayout() {
     if (wasMap) ui.skymapBox.querySelector('canvas')?.focus({ preventScroll: true });
   } else {
     ui.imageFrame.append(ui.skymapBox);
-    ui.skymapTools.insertBefore(ui.skymapHelp, ui.skymapLive);
-    ui.skymapTools.insertBefore(ui.skymapLegend, ui.skymapLive);
+    for (const el of [ui.skymapHelp, ui.skyTime, ui.skymapLegend]) ui.skymapTools.insertBefore(el, ui.skymapLive);
     ui.imageFigure.insertBefore(ui.skymapTools, ui.caption);
     ui.mapPanel.hidden = true;
     delete ui.mapPanel.dataset.placed;
@@ -627,12 +678,13 @@ function surveySize() {
 
 // Form → map (and the Webb list and hint). Moves the map only when all three values are valid; never
 // writes to the coordinate inputs.
-function syncMap({ animate = false, fit = false } = {}) {
+function syncMap({ animate = false, fit = false, refit = false } = {}) {
   const values = formValues();
   syncWebb(values);
   if (!skymap || !values) return;
   const presetId = ui.preset.value === CUSTOM ? null : ui.preset.value;
-  skymap.setTarget({ ...values, presetId, webbId: framedWebb(values)?.id ?? null }, { animate, fit });
+  const bodyId = presetId ? null : objects?.inForm(values)?.id ?? null;
+  skymap.setTarget({ ...values, presetId, webbId: framedWebb(values)?.id ?? null, bodyId }, { animate, fit, refit });
 }
 
 // The form's three values in degrees, or null while any of them is not valid.
@@ -678,7 +730,11 @@ async function showImages(view) {
     const picture = choosePicture(image, view);
     sources[t.kind] = { kind: t.kind, telescope: t, status: 'loading', image, picture, view: { ...view, ...pictureFrame(picture, view) } };
   }
-  const state = { view, sources, active: found.length ? found[0].t.kind : 'survey', notice: '', note: '' };
+  // A photograph of the object itself, if the field is framed on one that has been photographed.
+  const about = view.body ? objects.pictureOf(view.body) : null;
+  if (about?.photo) sources.photo = { kind: 'photo', status: 'ok', url: about.photo.url, photo: about.photo, body: view.body, about, view };
+  const active = sources.photo ? 'photo' : found.length ? found[0].t.kind : 'survey';
+  const state = { view, sources, active, notice: '', note: about && !about.photo ? skyBehind(view.body) : '' };
   shown = state;
   ui.sourceSurvey.textContent = view.survey.label;
   ui.imagePanel.setAttribute('aria-busy', 'true');
@@ -687,6 +743,12 @@ async function showImages(view) {
   for (const t of TELESCOPES) if (sources[t.kind]) loads.push(loadPictureImage(state, t.kind));
   await Promise.allSettled(loads);
   if (shown === state) ui.imagePanel.removeAttribute('aria-busy');
+}
+
+// Said under the survey picture when the field is framed on something it cannot show.
+function skyBehind(body) {
+  if (body.layer === 'exo') return `The sky around ${body.name}. Its planets are too faint and too close to it to be seen in a picture like this.`;
+  return `The sky where ${body.name} was when you pressed Explore. The survey took this picture years ago, so ${body.name} is not in it.`;
 }
 
 async function loadSurvey(state) {
@@ -767,6 +829,7 @@ function showSource(kind) {
   renderSourceSwitch(state);
   ui.imageError.textContent = state.notice;
   ui.caption.replaceChildren();
+  ui.imagePanel.dataset.source = kind;
   clearImage();
   if (source.status === 'loading') {
     setImageStatus(source.telescope ? `Loading the ${source.telescope.name} image…` : `Loading ${source.view.survey.label} cutout…`);
@@ -778,10 +841,15 @@ function showSource(kind) {
     return;
   }
   const { view } = source;
-  displayImage(source.url, source.telescope ? pictureAltText(source) : altText(view)).then(() => {
+  const alt = source.photo ? `NASA photograph of ${photographed(source.body)}` : source.telescope ? pictureAltText(source) : altText(view);
+  displayImage(source.url, alt).then(() => {
     if (shown !== state || state.active !== kind) return;
     setImageStatus('');
     ui.fullOpen.disabled = false;
+    if (source.photo) {
+      renderPhotoCaption(source); // no scale, crosshair or compass: it is not a map of the sky
+      return;
+    }
     const scale = scaleFor(view.fov);
     showOverlay(scale, view.rotation ?? 0);
     if (source.telescope) renderPictureCaption(source, scale);
@@ -797,7 +865,9 @@ function showSource(kind) {
 // The switch appears only when the Explore found a telescope image; a failed one stays selectable, so its
 // error can be read again.
 function renderSourceSwitch(state) {
-  ui.imageSources.hidden = !TELESCOPES.some((t) => state.sources[t.kind]);
+  ui.imageSources.hidden = !state.sources.photo && !TELESCOPES.some((t) => state.sources[t.kind]);
+  ui.sourcePhoto.hidden = !state.sources.photo;
+  ui.sourcePhoto.setAttribute('aria-pressed', String(state.active === 'photo'));
   for (const [button, kind] of [[ui.sourceWebb, 'webb'], [ui.sourceRubin, 'rubin']]) {
     button.hidden = !state.sources[kind];
     button.setAttribute('aria-pressed', String(state.active === kind));
@@ -930,6 +1000,28 @@ function renderPictureCaption({ telescope, image, picture, view }, scale) {
     line('caption-orient', orientation(rotation, scale)),
     pictureCreditLine(telescope, picture, image),
   ].filter(Boolean));
+}
+
+// The body in the photograph: the object itself, or the world a lander or orbiter is at.
+function photographed(body) {
+  const world = body.at ?? body;
+  return world.id === 'moon' || world.id === 'sun' ? `the ${world.name}` : world.name;
+}
+
+function renderPhotoCaption({ body, photo, about, view }) {
+  const credit = line('caption-credit', '');
+  const link = document.createElement('a');
+  link.href = `https://images.nasa.gov/details/${photo.nasa}`;
+  link.rel = 'noopener';
+  link.textContent = photo.nasa;
+  credit.append('Image ', link, `: ${photo.credit}`);
+  ui.caption.replaceChildren(
+    line('caption-target', body.name),
+    line('caption-field', about.facts),
+    line('caption-survey', `A NASA photograph of ${photographed(body)}, not a view of it ${about.when}.`),
+    line('caption-coords', `On the sky at RA ${deg(view.ra, 5)}°, Dec ${signedDeg(view.dec, 5)}° (ICRS), as seen from the centre of the Earth`),
+    credit,
+  );
 }
 
 // "Image weic2219a: NASA, …" with the ID linked to the original's page (ESA/Webb, NOIRLab), which carries

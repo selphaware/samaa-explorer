@@ -6,9 +6,6 @@ name: Collect solar-system positions
 
 on:
   workflow_dispatch:
-  push:
-    branches: [solar-system]
-    paths: ["tools/solar/**", ".github/workflows/solar-data.yml"]
 
 permissions:
   contents: read
