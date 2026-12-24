@@ -154,7 +154,8 @@ def collect_spacecraft():
 
 def moon_name(body, name, designation):
     """'Io'; 'S/2003 J 18' for moons that have no name yet."""
-    m = re.match(r'S(\d{4})_([A-Z])_?0*(\d+)$', (designation or name).replace('S_', 'S'))
+    tries = (re.match(r'S(\d{4})_([A-Z])_?0*(\d+)$', text) for text in (designation, name))
+    m = next((x for x in tries if x), None)
     formal = f'S/{m.group(1)} {m.group(2)} {m.group(3)}' if m else ''
     if name and not re.match(r'S\d{4}_', name):
         return name, formal
