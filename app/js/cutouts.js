@@ -15,8 +15,8 @@ let stalledAt = -Infinity;
  * 'hips2fits returned HTTP 500'). hips2fits is always asked, and its answer taken if it comes first. Rejects
  * only when neither way works, with a ServiceError naming both.
  */
-export async function getCutout({ hips, ra, dec, fov, rotation = 0, size, format = 'jpg' }) {
-  const service = fetchCutout({ hips, ra, dec, fov, rotation, width: size, height: size, format });
+export async function getCutout({ hips, ra, dec, fov, rotation = 0, width, height, format = 'jpg' }) {
+  const service = fetchCutout({ hips, ra, dec, fov, rotation, width, height, format });
   const patience = performance.now() - stalledAt < REMEMBER_MS ? SHORT_PATIENCE_MS : PATIENCE_MS;
   service.then(() => { stalledAt = -Infinity; }, () => { stalledAt = performance.now(); });
   if (!hasTiles(hips)) return { blob: await service, instead: '' };
@@ -37,7 +37,7 @@ export async function getCutout({ hips, ra, dec, fov, rotation = 0, size, format
   try {
     return await Promise.any([
       service.then((blob) => ({ blob, instead: '' })),
-      drawFromHips(hips, { ra, dec, fov, rotation }, size, { format }).then((blob) => ({ blob, instead: reason })),
+      drawFromHips(hips, { ra, dec, fov, rotation }, { width, height }, { format }).then((blob) => ({ blob, instead: reason })),
     ]);
   } catch (err) {
     const [ofService, ofTiles] = err.errors;

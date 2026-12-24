@@ -156,6 +156,7 @@ export function createSkyMap(els, callbacks) {
   let active = false;
   let frameRequested = false;
   let flight = null;
+  let filled = null; // { from, to }: the zoom before and after fill()
   let hovered = null;
   let onScreenMarkers = []; // { preset | webb, sx, sy, label } for hit-testing, refreshed every frame
   let lastReadout = '';
@@ -239,6 +240,28 @@ export function createSkyMap(els, callbacks) {
       const sky = toRaDec({ x, y, z });
       flyTo({ ...sky, zoom: ZOOM_MIN });
       commitTarget(sky);
+    },
+    /**
+     * Zoom in, if need be, until the sky reaches every corner of a wide map, which otherwise shows a globe with
+     * empty space on both sides. `fill(false)` goes back, unless the zoom has been changed since.
+     */
+    fill(on = true) {
+      if (resize()) invalidate();
+      const goal = flight ? flight.to : view;
+      let { zoom } = goal;
+      if (on && size.w && size.h) {
+        zoom = clampZoom((Math.hypot(size.w, size.h) / 2 / (GLOBE * Math.min(size.w, size.h))) * 1.02);
+        if (zoom <= goal.zoom) return;
+        filled = { from: goal.zoom, to: zoom };
+      } else if (!on && filled) {
+        if (Math.abs(zoom - filled.to) < 1e-6) zoom = filled.from;
+        filled = null;
+      }
+      if (zoom === goal.zoom) return;
+      const { ra, dec } = goal;
+      cancelFlight();
+      Object.assign(view, { ra, dec, zoom });
+      invalidate();
     },
     /** Pixels per degree at the centre, and whether satellites are on screen: how often to redraw. */
     motion() {

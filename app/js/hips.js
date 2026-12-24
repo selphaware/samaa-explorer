@@ -3,7 +3,7 @@
 // of the sky cut up by HEALPix (nested numbering), order K halving the size of a tile each time:
 // <base>/Norder<K>/Dir<floor(n / 10000) * 10000>/Npix<n>.<jpg|png|webp>.
 //
-// The result is what hips2fits returns for the same frame: a square of `size` pixels, gnomonic (TAN) around the
+// The result is what hips2fits returns for the same frame: `width` × `height` pixels, gnomonic (TAN) around the
 // frame's centre, north up, turned anticlockwise by frame.rotation degrees. Every pixel's place on the sky is
 // computed exactly and its colour read between the four nearest pixels of the tiles. Two differences from hips2fits:
 // it stretches each picture's contrast, these keep the survey's own colours; and it centres half a pixel off.
@@ -86,18 +86,18 @@ export function tileNumber(face, tu, tv, order) {
 }
 
 /** The order whose tile pixels are about the size of the picture's, within what the survey has. */
-export function orderFor(fov, size, deepest) {
-  const pixel = (2 * Math.tan((fov / 2) * DEG)) / DEG / size;
+export function orderFor(fov, width, deepest) {
+  const pixel = (2 * Math.tan((fov / 2) * DEG)) / DEG / width;
   const order = Math.ceil(Math.log2(FACE / TILE / (pixel * COARSER)) - 1e-9);
   return Math.max(3, Math.min(deepest, order));
 }
 
 // For the picture's pixel (px, py): the direction it shows, as a function that fills `d` = [x, y, z].
-function pointer(frame, size) {
+function pointer(frame, { width, height }) {
   const a = frame.ra * DEG;
   const b = frame.dec * DEG;
   const r = (frame.rotation ?? 0) * DEG;
-  const per = (2 * Math.tan((frame.fov / 2) * DEG)) / size;
+  const per = (2 * Math.tan((frame.fov / 2) * DEG)) / width;
   const [c, e, n] = [
     [Math.cos(b) * Math.cos(a), Math.cos(b) * Math.sin(a), Math.sin(b)], // the centre
     [-Math.sin(a), Math.cos(a), 0], // east
@@ -106,8 +106,8 @@ function pointer(frame, size) {
   const cos = Math.cos(r) * per;
   const sin = Math.sin(r) * per;
   return (px, py, d) => {
-    const X = px - size / 2;
-    const Y = py - size / 2;
+    const X = px - width / 2;
+    const Y = py - height / 2;
     const xi = -(X * cos - Y * sin); // east is left
     const eta = -(X * sin + Y * cos); // north is up
     const x = c[0] + xi * e[0] + eta * n[0];
@@ -124,14 +124,13 @@ function pointer(frame, size) {
 export function tilesFor(frame, size, order) {
   const point = pointer(frame, size);
   const side = 2 ** order;
-  const step = Math.max(4, size / Math.ceil((size * 6) / TILE)); // well under a tile, so none is stepped over
+  const step = TILE / 6; // well under a tile, so none is stepped over
   const found = new Map();
   const d = [0, 0, 0];
   const at = {};
-  const n = Math.ceil(size / step);
-  for (let i = 0; i <= n; i += 1) {
-    for (let j = 0; j <= n; j += 1) {
-      point(Math.min(size, i * step), Math.min(size, j * step), d);
+  for (let i = 0; i <= Math.ceil(size.width / step); i += 1) {
+    for (let j = 0; j <= Math.ceil(size.height / step); j += 1) {
+      point(Math.min(size.width, i * step), Math.min(size.height, j * step), d);
       faceOf(d[0], d[1], d[2], at);
       // A little way round it too: the reading between pixels, and a corner just touched, need the neighbours.
       for (const du of [-0.02, 0.02]) {
@@ -162,26 +161,27 @@ async function loadTile(url) {
     throw err;
   }
   const bitmap = await createImageBitmap(blob);
-  const c = canvasOf(TILE).getContext('2d', { willReadFrequently: true });
+  const c = canvasOf(TILE, TILE).getContext('2d', { willReadFrequently: true });
   c.drawImage(bitmap, 0, 0, TILE, TILE);
   bitmap.close?.();
   return new Uint32Array(c.getImageData(0, 0, TILE, TILE).data.buffer);
 }
 
-function canvasOf(size) {
+function canvasOf(width, height) {
   return typeof OffscreenCanvas === 'function'
-    ? new OffscreenCanvas(size, size)
-    : Object.assign(document.createElement('canvas'), { width: size, height: size });
+    ? new OffscreenCanvas(width, height)
+    : Object.assign(document.createElement('canvas'), { width, height });
 }
 
 /**
- * A Blob of `size` × `size` pixels showing `frame` ({ ra, dec, fov, rotation }) of a HiPS: a JPEG on black, or
+ * A Blob of `size` ({ width, height } pixels) showing `frame` ({ ra, dec, fov, rotation }) of a HiPS: a JPEG on black, or
  * a PNG with the empty sky transparent (format 'png'). Where the survey does not reach, the picture is empty, as
  * hips2fits's is. Rejects with a ServiceError if the tiles cannot be had.
  */
 export async function drawFromHips(hips, frame, size, { format = 'jpg' } = {}) {
   const t = TILES[hips];
-  let order = orderFor(frame.fov, size, t.order);
+  const { width, height } = size;
+  let order = orderFor(frame.fov, width, t.order);
   let wanted = tilesFor(frame, size, order);
   while (wanted.length > MAX_TILES && order > 3) {
     order -= 1;
@@ -194,9 +194,9 @@ export async function drawFromHips(hips, frame, size, { format = 'jpg' } = {}) {
   wanted.forEach(({ face, tu, tv }, i) => store.set(place(face, tu, tv), loaded[i]));
   if (t.wholeSky && !loaded.some(Boolean)) throw new ServiceError(SERVICE, 'http', `${SERVICE} returned HTTP 404`, { status: 404 });
 
-  const canvas = canvasOf(size);
+  const canvas = canvasOf(width, height);
   const c = canvas.getContext('2d');
-  const out = c.createImageData(size, size);
+  const out = c.createImageData(width, height);
   const px = out.data;
   const point = pointer(frame, size);
   const d = [0, 0, 0];
@@ -214,9 +214,9 @@ export async function drawFromHips(hips, frame, size, { format = 'jpg' } = {}) {
     }
     return last ? last[pixelIn(u & (TILE - 1), v & (TILE - 1))] : 0;
   };
-  for (let y = 0; y < size; y += 1) {
+  for (let y = 0; y < height; y += 1) {
     if (y % ROWS_AT_ONCE === ROWS_AT_ONCE - 1) await new Promise((resolve) => { setTimeout(resolve); });
-    for (let x = 0; x < size; x += 1) {
+    for (let x = 0; x < width; x += 1) {
       point(x + 0.5, y + 0.5, d);
       faceOf(d[0], d[1], d[2], at);
       const gu = at.u * full - 0.5;
@@ -236,7 +236,7 @@ export async function drawFromHips(hips, frame, size, { format = 'jpg' } = {}) {
       const w11 = fu * fv * (p11 >>> 24);
       const w = w00 + w10 + w01 + w11;
       if (w <= 0) continue;
-      const k = (y * size + x) * 4;
+      const k = (y * width + x) * 4;
       px[k] = ((p00 & 255) * w00 + (p10 & 255) * w10 + (p01 & 255) * w01 + (p11 & 255) * w11) / w;
       px[k + 1] = (((p00 >> 8) & 255) * w00 + ((p10 >> 8) & 255) * w10 + ((p01 >> 8) & 255) * w01 + ((p11 >> 8) & 255) * w11) / w;
       px[k + 2] = (((p00 >> 16) & 255) * w00 + ((p10 >> 16) & 255) * w10 + ((p01 >> 16) & 255) * w01 + ((p11 >> 16) & 255) * w11) / w;
@@ -248,7 +248,7 @@ export async function drawFromHips(hips, frame, size, { format = 'jpg' } = {}) {
   if (type === 'image/jpeg') {
     c.globalCompositeOperation = 'destination-over';
     c.fillStyle = '#000';
-    c.fillRect(0, 0, size, size);
+    c.fillRect(0, 0, width, height);
   }
   return canvas.convertToBlob ? canvas.convertToBlob({ type, quality: 0.92 })
     : new Promise((resolve) => { canvas.toBlob(resolve, type, 0.92); });
