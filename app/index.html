@@ -59,7 +59,7 @@
       </div>
       <button id="explore" type="submit">Explore</button>
       <div class="controls-notes">
-        <p class="controls-hint">Coordinates are ICRS, in decimal degrees. FoV is the width of the image.</p>
+        <p class="controls-hint">Coordinates are ICRS, in decimal degrees. FoV is the height of the image.</p>
         <p id="webb-hint" class="webb-hint" hidden>
           <svg class="hint-webb" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M14.2 8L11.1 13.37H4.9L1.8 8L4.9 2.63H11.1Z"/></svg>
           <svg class="hint-rubin" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.6"/></svg>
@@ -88,6 +88,16 @@
           <div class="view-switch" role="group" aria-label="Show in this panel">
             <button type="button" id="view-map" aria-pressed="true">Sky map</button>
             <button type="button" id="view-image" aria-pressed="false">Image</button>
+          </div>
+          <div id="layout-choice" class="source-switch layout-choice" role="group" aria-label="Layout" hidden>
+            <button type="button" id="layout-side" aria-pressed="true" title="The sky map and the image next to each other">
+              <svg viewBox="0 0 18 14" width="18" height="14" aria-hidden="true" focusable="false"><path d="M1.5 1.5h15v11h-15zM9 1.5v11"/></svg>
+              Side by side
+            </button>
+            <button type="button" id="layout-tabs" aria-pressed="false" title="One at a time, each as large as the window">
+              <svg viewBox="0 0 18 14" width="18" height="14" aria-hidden="true" focusable="false"><path d="M1.5 4.5h15v8h-15zM1.5 4.5v-3h6v3"/></svg>
+              Tabs
+            </button>
           </div>
         </div>
         <p id="image-error" class="alert" role="alert"></p>

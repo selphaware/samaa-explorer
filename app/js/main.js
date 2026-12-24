@@ -9,23 +9,26 @@ import { getCutout } from './cutouts.js';
 import { coneSearch, fieldCensus } from './services/simbad.js';
 import { createSkyMap } from './skymap.js';
 import {
-  loadPictures, imagesInField, choosePicture, pictureFrame, maskPicture, TELESCOPES, PICTURE_SIZE_PX,
+  loadPictures, imagesInField, choosePicture, pictureFrame, widened, maskPicture, TELESCOPES, PICTURE_SIZE_PX,
 } from './webb.js';
 import { drawFromTiles } from './tiles.js';
 import { createObjects } from './objects.js';
 
 const IMAGE_SIZE_PX = 800; // survey cutouts: at least this, more when the picture is shown larger
-const IMAGE_SIZE_MAX_PX = 1600;
-// Layout (CSS uses the same query). From 1100 px the sky map and the picture sit in one row, the map's
-// controls (Explore this field) above the map; narrower, they share one frame behind tabs. The SIMBAD
-// table is below them at every width.
-const SIDE_BY_SIDE = window.matchMedia('(min-width: 1100px) and (min-height: 600px)');
+const IMAGE_SIZE_MAX_PX = 1600; // a side of a square one; a wide one has at most as many pixels
+const WIDEST = 2.6; // the widest picture, as a multiple of its height
+// Layout (CSS uses the same query). From 1100 px there is a choice, kept for the next visit: the sky map and
+// the picture side by side, the map's controls (Explore this field) above the map, or behind tabs, each
+// filling the window. Narrower, they share one square frame behind tabs. The SIMBAD table is below them at
+// every width.
+const WIDE = window.matchMedia('(min-width: 1100px) and (min-height: 600px)');
 const TABLE_LIMIT = 200;
 const CENSUS_INLINE = 8; // census groups shown before the "+ k more types" tail
 const SIMBAD_OBJECT_PAGE = 'https://simbad.cds.unistra.fr/simbad/sim-id?Ident=';
 const CUSTOM = 'custom'; // value of select#preset's first option
 const STORAGE_CUSTOM = 'samaa.custom'; // {ra, dec, fov}: the raw strings as typed
 const STORAGE_LAST = 'samaa.lastPreset'; // 'custom' or a preset id; only 'custom' is restored on load
+const STORAGE_LAYOUT = 'samaa.layout'; // 'tabs' or 'side-by-side', for wide screens
 const STORAGE_MARKS = 'samaa.marks'; // 'off' when the viewer hid the marks drawn over the picture
 const LINK_KEYS = ['ra', 'dec', 'fov', 'hips'];
 const TILES_CREDIT = 'HiPS tiles provided by CDS, drawn in your browser.';
@@ -56,6 +59,9 @@ const ui = {
   skyTime: $('#sky-time'),
   viewMap: $('#view-map'),
   viewImage: $('#view-image'),
+  layoutChoice: $('#layout-choice'),
+  layoutSide: $('#layout-side'),
+  layoutTabs: $('#layout-tabs'),
   image: $('#sky-image'),
   imageStatus: $('#image-status'),
   overlay: $('#sky-overlay'),
@@ -115,7 +121,10 @@ const DEFAULT_SORT = 'refs';
 
 let busy = false;
 let imageUrls = []; // blob URLs of the current Explore's pictures, revoked by the next Explore
-let shown = null; // { view, sources: { webb?, rubin?, survey }, active }: the pictures of the current Explore
+let picturesByShape = []; // the current Explore's pictures once loaded, a state (see findImages) for each shape they were cut to
+let layout = 'narrow'; // 'narrow', 'side-by-side' or 'tabs': see placeLayout
+let mapToolsHeight = 0; // of the map's controls when last on show, for levelPlates
+let shown = null; // the pictures on show: see findImages
 const pictureData = {}; // telescope kind → { images, byId }, once its list has loaded
 let loadedObjects = []; // rows of the last successful catalogue query, in server order
 let library = { presets: [], byId: new Map(), categories: [] };
@@ -196,10 +205,13 @@ function returnFocus() {
 }
 setView(skymap ? 'map' : 'image');
 placeLayout();
-SIDE_BY_SIDE.addEventListener('change', placeLayout);
+WIDE.addEventListener('change', placeLayout);
+ui.layoutSide.addEventListener('click', () => chooseLayout('side-by-side'));
+ui.layoutTabs.addEventListener('click', () => chooseLayout('tabs'));
 // The map's controls above the map and the picture's buttons above the picture take the same height, so
 // the two plates start level however the controls wrap.
 new ResizeObserver(levelPlates).observe(ui.skymapTools);
+new ResizeObserver(reshapePictures).observe(ui.imageFrame);
 
 start();
 
@@ -637,55 +649,125 @@ function frameObject(values, motion) {
 
 // Which view the image panel shows: 'map' (pick a field) or 'image' (the cutout and its caption).
 function setView(mode) {
-  const sideBySide = ui.mapPanel.dataset.placed === 'true';
+  const sideBySide = layout === 'side-by-side';
   const view = sideBySide ? 'image' : mode;
   ui.imagePanel.dataset.view = view;
   ui.viewMap.setAttribute('aria-pressed', String(view === 'map'));
   ui.viewImage.setAttribute('aria-pressed', String(view === 'image'));
+  ui.mapKey.hidden = layout === 'tabs' && view === 'image'; // the legend belongs to the map
   skymap?.setActive(sideBySide || view === 'map');
 }
 
-// Where the map and its controls live. From 1100 px the sky map gets its own column beside the picture,
-// so choosing a field and seeing it need no switching, with its controls (field of view, Explore this
-// field, the Webb list) on top of it and its help and legend below. Narrower, it shares the picture's
-// frame behind the Sky map / Image tabs, with everything below it. The elements move; nothing is rebuilt.
+function chooseLayout(choice) {
+  store(STORAGE_LAYOUT, choice);
+  placeLayout();
+  // The plate behind the tabs is as high as the window allows: bring all of it into view.
+  if (layout !== 'tabs' || ui.imageFrame.getBoundingClientRect().bottom <= window.innerHeight) return;
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  ui.imagePanel.scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' });
+}
+
+// Where the map and its controls live. On a wide screen the viewer chooses: side by side, where the sky map
+// has its own column and choosing a field and seeing it need no switching, or tabs, where the map and the
+// picture take turns in one frame as wide as the page and nearly as high as the window. In both, the map's
+// controls (field of view, Explore this field, the Webb list) are on top of it and its help and legend below.
+// Narrower, the two share a square frame behind the same tabs, with everything below it. The elements move;
+// nothing is rebuilt.
 function placeLayout() {
-  const sideBySide = Boolean(skymap) && SIDE_BY_SIDE.matches;
-  const placed = ui.mapPanel.dataset.placed === 'true';
-  if (sideBySide === placed) return;
-  const wasMap = ui.imagePanel.dataset.view === 'map';
-  if (sideBySide) {
-    ui.mapFigure.prepend(ui.skymapTools);
-    ui.mapFrame.append(ui.skymapBox);
-    ui.mapNotes.append(ui.skyTime, ui.skymapHelp);
-    ui.mapKey.append(ui.skymapLegend);
-    ui.mapPanel.hidden = false;
-    ui.mapPanel.dataset.placed = 'true';
-    document.body.dataset.layout = 'side-by-side';
-    setView('image');
-    if (wasMap) ui.skymapBox.querySelector('canvas')?.focus({ preventScroll: true });
-  } else {
-    ui.imageFrame.append(ui.skymapBox);
+  const wide = readStored(STORAGE_LAYOUT) === 'tabs' ? 'tabs' : 'side-by-side';
+  const next = skymap && WIDE.matches ? wide : 'narrow';
+  ui.layoutChoice.hidden = next === 'narrow';
+  ui.layoutSide.setAttribute('aria-pressed', String(next === 'side-by-side'));
+  ui.layoutTabs.setAttribute('aria-pressed', String(next === 'tabs'));
+  if (next === layout) return;
+  layout = next;
+  const sideBySide = layout === 'side-by-side';
+  const at = document.activeElement; // moving an element takes the focus off it
+  if (layout === 'narrow') {
     for (const el of [ui.skymapHelp, ui.skyTime, ui.skymapLegend]) ui.skymapTools.insertBefore(el, ui.skymapLive);
     ui.imageFigure.insertBefore(ui.skymapTools, ui.caption);
-    ui.mapPanel.hidden = true;
-    delete ui.mapPanel.dataset.placed;
     delete document.body.dataset.layout;
-    setView(shown ? 'image' : 'map');
+  } else {
+    (sideBySide ? ui.mapFigure : ui.imageFigure).prepend(ui.skymapTools);
+    ui.mapNotes.append(ui.skyTime, ui.skymapHelp);
+    ui.mapKey.append(ui.skymapLegend);
+    document.body.dataset.layout = layout;
   }
+  if (layout === 'tabs') ui.imageFigure.insertBefore(ui.mapNotes, ui.caption);
+  else ui.mapFigure.append(ui.mapNotes);
+  (sideBySide ? ui.mapFrame : ui.imageFrame).append(ui.skymapBox);
+  ui.mapPanel.hidden = !sideBySide;
+  setView('map'); // on show, so that it can be measured
   levelPlates();
+  skymap.fill(layout === 'tabs');
+  if (shown) setView('image');
+  if (at && at !== document.activeElement && at !== document.body) at.focus({ preventScroll: true });
 }
 
+// The map's controls and the picture's buttons take the same height, so the two plates are level side by
+// side, and the frame stays put when the tabs are switched.
 function levelPlates() {
-  const sideBySide = ui.mapPanel.dataset.placed === 'true';
-  ui.imageTools.style.minHeight = sideBySide ? `${ui.skymapTools.offsetHeight}px` : '';
+  mapToolsHeight = ui.skymapTools.offsetHeight || mapToolsHeight;
+  ui.imageTools.style.minHeight = layout === 'narrow' ? '' : `${mapToolsHeight}px`;
 }
 
-// Survey cutouts are fetched at the size the picture is shown (CSS pixels), between 800 and 1600, so
-// the larger plates of wide screens are not an 800-pixel cutout stretched.
-function surveySize() {
+// The width of the pictures to ask for as a multiple of their height: 1, or behind the tabs of a wide screen
+// whatever fills the frame there.
+function pictureShape() {
+  if (layout !== 'tabs') return 1;
+  const style = getComputedStyle(ui.imageFrame);
+  const width = ui.imageFrame.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  const height = ui.imageFrame.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+  return height > 0 ? Math.max(1, Math.min(WIDEST, width / height)) : 1;
+}
+
+// Survey cutouts are fetched at the size the picture is shown (CSS pixels): a square between 800 and 1600,
+// or a wide one 800 or more high with no more pixels than the largest square. So the larger plates of wide
+// screens are not an 800-pixel cutout stretched.
+function surveySize(shape) {
   const shownPx = ui.imageFrame.getBoundingClientRect().width;
-  return Math.min(IMAGE_SIZE_MAX_PX, Math.max(IMAGE_SIZE_PX, Math.ceil(shownPx / 100) * 100));
+  if (shape === 1) {
+    const side = Math.min(IMAGE_SIZE_MAX_PX, Math.max(IMAGE_SIZE_PX, Math.ceil(shownPx / 100) * 100));
+    return { width: side, height: side };
+  }
+  const height = Math.min(IMAGE_SIZE_MAX_PX / Math.sqrt(shape), Math.max(IMAGE_SIZE_PX, shownPx / shape));
+  return { width: Math.round(height * shape), height: Math.round(height) };
+}
+
+// Telescope pictures: about as many pixels whatever their shape.
+function telescopeSize(shape) {
+  const height = shape === 1 ? PICTURE_SIZE_PX : Math.round(PICTURE_SIZE_PX / Math.sqrt(shape) / 0.9);
+  return { width: Math.round(height * shape), height };
+}
+
+// The pictures were cut to fill their frame. When its shape changes (the other layout, or a wide window made
+// taller), the same field is fetched again in the new one; shapes already fetched are kept. The picture on
+// show stays, whole, within the frame until then, and for good if CDS does not answer. Waits for the
+// resizing to end, so as not to ask CDS at every step.
+let reshaping = 0;
+function reshapePictures() {
+  clearTimeout(reshaping);
+  if (!shown || sameShape(shown.shape, pictureShape())) return;
+  reshaping = setTimeout(async () => {
+    const old = shown;
+    const shape = pictureShape();
+    if (!old || sameShape(old.shape, shape)) return;
+    let state = picturesByShape.find((s) => sameShape(s.shape, shape));
+    if (!state) {
+      state = findImages(old.view, shape);
+      await loadImages(state);
+    }
+    if (shown !== old || !sameShape(shape, pictureShape())) return;
+    const kind = state.sources[old.active] ? old.active : state.active;
+    if (state.sources[kind].status !== 'ok') return;
+    shown = state;
+    ui.imagePanel.removeAttribute('aria-busy');
+    showSource(kind);
+  }, layout === shown.layout ? 600 : 0);
+}
+
+function sameShape(a, b) {
+  return Math.abs(a / b - 1) < 0.03;
 }
 
 // Form → map (and the Webb list and hint). Moves the map only when all three values are valid; never
@@ -736,11 +818,26 @@ function pickPresetFromMap(id) {
 async function showImages(view) {
   for (const url of imageUrls) URL.revokeObjectURL(url);
   imageUrls = [];
-  const sources = { survey: { kind: 'survey', status: 'loading', view } };
+  picturesByShape = [];
+  const state = findImages(view, pictureShape());
+  shown = state;
+  ui.sourceSurvey.textContent = view.survey.label;
+  ui.imagePanel.setAttribute('aria-busy', 'true');
+  showSource(state.active);
+  await loadImages(state);
+  if (shown === state) ui.imagePanel.removeAttribute('aria-busy');
+}
+
+// The pictures there are of a field, `shape` times as wide as high, before any is fetched. In each source,
+// `view` is the cutout's own frame: its `fov` is across the width, while the field chosen is up the height.
+function findImages(view, shape) {
+  const across = { ...view, fov: widened(view.fov, shape) };
+  const sources = { survey: { kind: 'survey', status: 'loading', view: across, size: surveySize(shape) } };
   const found = telescopeImages(view);
   for (const { t, found: [{ image }] } of found) {
     const picture = choosePicture(image, view);
-    sources[t.kind] = { kind: t.kind, telescope: t, status: 'loading', image, picture, view: { ...view, ...pictureFrame(picture, view) } };
+    const frame = { ...view, ...pictureFrame(picture, view, shape) };
+    sources[t.kind] = { kind: t.kind, telescope: t, status: 'loading', image, picture, view: frame, size: telescopeSize(shape) };
   }
   // A photograph of the object itself, if the field is framed on one that has been photographed.
   const about = view.body ? objects.pictureOf(view.body) : null;
@@ -749,15 +846,16 @@ async function showImages(view) {
   // something passing in front of it.
   const passing = Boolean(view.body) && view.body.layer !== 'exo';
   const active = sources.photo ? 'photo' : found.length && !passing ? found[0].t.kind : 'survey';
-  const state = { view, sources, active, notice: '', note: about && !about.photo ? skyBehind(view.body, about) : '' };
-  shown = state;
-  ui.sourceSurvey.textContent = view.survey.label;
-  ui.imagePanel.setAttribute('aria-busy', 'true');
-  showSource(state.active);
+  const note = about && !about.photo ? skyBehind(view.body, about) : '';
+  return { view, shape, layout, sources, active, notice: '', note };
+}
+
+async function loadImages(state) {
   const loads = [loadSurvey(state)];
-  for (const t of TELESCOPES) if (sources[t.kind]) loads.push(loadPictureImage(state, t.kind));
+  for (const t of TELESCOPES) if (state.sources[t.kind]) loads.push(loadPictureImage(state, t.kind));
   await Promise.allSettled(loads);
-  if (shown === state) ui.imagePanel.removeAttribute('aria-busy');
+  const complete = Object.values(state.sources).every((source) => source.status === 'ok');
+  if (complete && state.view === shown?.view) picturesByShape.push(state);
 }
 
 // Said under the survey picture when the field is framed on something it cannot show.
@@ -770,10 +868,8 @@ function skyBehind(body, about) {
 async function loadSurvey(state) {
   const source = state.sources.survey;
   const { ra, dec, fov, survey } = source.view;
-  const size = surveySize();
-  source.size = size;
   try {
-    const { blob, instead } = await getCutout({ hips: survey.id, ra, dec, fov, size });
+    const { blob, instead } = await getCutout({ hips: survey.id, ra, dec, fov, ...source.size });
     source.url = keepUrl(blob);
     source.instead = instead;
     source.status = 'ok';
@@ -795,8 +891,8 @@ async function loadPictureImage(state, kind) {
   try {
     // Images CDS has no HiPS of are drawn from this site's own tiles; the rest are cut by hips2fits.
     const { blob, instead } = source.image.tiles
-      ? { blob: await drawFromTiles(source.image.tiles, source.view, PICTURE_SIZE_PX), instead: '' }
-      : await fetchPicture(t, source.view);
+      ? { blob: await drawFromTiles(source.image.tiles, source.view, source.size), instead: '' }
+      : await fetchPicture(t, source.view, source.size);
     source.instead = instead;
     const result = blob ? await maskPicture(blob, source.picture, source.view) : { share: 0 };
     if (result.share < MIN_PICTURE_SHARE) {
@@ -809,29 +905,33 @@ async function loadPictureImage(state, kind) {
     source.status = 'error';
     source.error = source.image.tiles ? `${t.name} image error: ${err.message}` : pictureFailure(err, `the ${t.name} picture`);
   }
-  if (shown !== state) return;
+  // A state still loading in the background (see reshapePictures) only takes note of what to show.
+  const show = (k) => {
+    if (shown === state) showSource(k);
+    else state.active = k;
+  };
   if (source.status === 'empty') {
     delete state.sources[kind];
     const what = source.image.named ? source.image.name : `a ${t.name} image`;
     state.note = source.image.tiles
       ? `No ${t.name} picture here: ${what} only touches the edge of this field.`
       : `No ${t.name} picture here: the CDS coverage map lists ${what} in this field, but hips2fits returned no picture for it.`;
-    if (state.active === kind) showSource('survey');
-    else renderSourceSwitch(state);
+    if (state.active === kind) show('survey');
+    else if (shown === state) renderSourceSwitch(state);
     return;
   }
   if (source.status === 'error' && state.active === kind) {
     const instead = `Showing the ${state.view.survey.label} survey picture instead.`;
     state.notice = typeof source.error === 'string' ? `${source.error}. ${instead}`
       : { ...source.error, text: `${instead} ${source.error.text}` };
-    showSource('survey');
-  } else if (state.active === kind) showSource(kind);
-  else renderSourceSwitch(state);
+    show('survey');
+  } else if (state.active === kind) show(kind);
+  else if (shown === state) renderSourceSwitch(state);
 }
 
 // PNG, not JPEG: some pictures carry transparency, which hips2fits's JPEG flattens onto white.
-function fetchPicture(telescope, { ra, dec, fov, rotation = 0 }) {
-  return getCutout({ hips: telescope.hips, ra, dec, fov, rotation, size: PICTURE_SIZE_PX, format: 'png' });
+function fetchPicture(telescope, { ra, dec, fov, rotation = 0 }, size) {
+  return getCutout({ hips: telescope.hips, ra, dec, fov, rotation, ...size, format: 'png' });
 }
 
 function keepUrl(blob) {
@@ -869,7 +969,7 @@ function showSource(kind) {
     return;
   }
   const { view } = source;
-  const alt = source.photo ? `NASA photograph of ${photographed(source.body)}` : source.telescope ? pictureAltText(source) : altText(view);
+  const alt = source.photo ? `NASA photograph of ${photographed(source.body)}` : source.telescope ? pictureAltText(source) : altText(state.view);
   displayImage(source.url, alt).then(() => {
     if (shown !== state || state.active !== kind) return;
     setImageStatus('');
@@ -878,10 +978,10 @@ function showSource(kind) {
       renderPhotoCaption(source); // no scale, crosshair or compass: it is not a map of the sky
       return;
     }
-    const scale = scaleFor(view.fov);
-    showOverlay(scale, view.rotation ?? 0);
+    const scale = scaleFor(view.fov, source.size);
+    showOverlay(scale, view.rotation ?? 0, source.size);
     if (source.telescope) renderPictureCaption(source, scale);
-    else renderCaption({ ...view, size: source.size }, scale, state.note, source.instead);
+    else renderCaption(source, scale, state);
   }, (err) => {
     if (shown !== state || state.active !== kind) return;
     clearImage();
@@ -971,9 +1071,9 @@ function pictureAltText({ telescope, image, view }) {
     + `${view.fov}° field of view`;
 }
 
-function scaleFor(fovDeg) {
-  const fovArcsec = fovDeg * 3600;
-  const length = SCALE_STEPS_ARCSEC.findLast((step) => step <= fovArcsec / 4) ?? SCALE_STEPS_ARCSEC[0];
+function scaleFor(fovDeg, { width, height }) {
+  const fovArcsec = fovDeg * 3600; // across the width; the bar is at most a quarter of the height
+  const length = SCALE_STEPS_ARCSEC.findLast((step) => step <= (fovArcsec * height) / width / 4) ?? SCALE_STEPS_ARCSEC[0];
   let label = `${length}″`;
   if (length >= 3600) label = `${length / 3600}°`;
   else if (length >= 60) label = `${length / 60}′`;
@@ -988,7 +1088,8 @@ function setMarks(show) {
   ui.marksToggleLabel.textContent = show ? 'Hide marks' : 'Show marks';
 }
 
-function showOverlay({ fraction, label }, rotation = 0) {
+function showOverlay({ fraction, label }, rotation, { width, height }) {
+  ui.overlay.style.setProperty('--shape', String(width / height)); // the marks keep to the picture
   ui.scaleBar.style.width = `${(fraction * 100).toFixed(3)}%`;
   ui.scaleLabel.textContent = label;
   ui.compass.style.transform = rotation ? `rotate(${-rotation}deg)` : '';
@@ -1002,7 +1103,13 @@ function orientation(rotation, scale) {
     + `The scale bar is ${scale.label} long.`;
 }
 
-function renderPictureCaption({ telescope, image, picture, view, instead }, scale) {
+// "FoV 1.5° · 800 × 800 px, TAN", or both ways for a wide picture; `up` is its height in degrees when known.
+function extent(across, { width, height }, up = widened(across, height / width)) {
+  const sides = width === height ? `${across}°` : `${Number(across.toPrecision(3))}° × ${Number(up.toPrecision(3))}°`;
+  return `FoV ${sides} · ${width} × ${height} px, TAN`;
+}
+
+function renderPictureCaption({ telescope, image, picture, view, size, instead }, scale) {
   const { ra, dec, fov, target, rotation = 0 } = view;
   // Where the pixels come from: the CDS HiPS (cut by hips2fits), or this site's own tiles of NOIRLab's image.
   const sourceLine = line('caption-survey', image.tiles
@@ -1024,7 +1131,7 @@ function renderPictureCaption({ telescope, image, picture, view, instead }, scal
     fieldLine,
     sourceLine,
     line('caption-coords',
-      `Centre RA ${deg(ra, 6)}°, Dec ${signedDeg(dec, 6)}° (ICRS) · FoV ${fov}° · ${PICTURE_SIZE_PX} × ${PICTURE_SIZE_PX} px, TAN`),
+      `Centre RA ${deg(ra, 6)}°, Dec ${signedDeg(dec, 6)}° (ICRS) · ${extent(fov, size)}`),
     line('caption-orient', orientation(rotation, scale)),
     pictureCreditLine(telescope, picture, image, instead),
   ].filter(Boolean));
@@ -1078,7 +1185,8 @@ function pictureCreditLine(telescope, picture, image, instead) {
   return credit;
 }
 
-function renderCaption({ ra, dec, fov, survey, target, size = IMAGE_SIZE_PX }, scale, note = '', instead = '') {
+function renderCaption({ view, size, instead }, scale, { note, view: field }) {
+  const { ra, dec, fov, survey, target } = view;
   const targetLine = line('caption-target', target ? `${target.label} · ` : 'Custom position');
   if (target) {
     const mainId = document.createElement('code');
@@ -1094,7 +1202,7 @@ function renderCaption({ ra, dec, fov, survey, target, size = IMAGE_SIZE_PX }, s
     targetLine,
     surveyLine,
     line('caption-coords',
-      `Centre RA ${deg(ra, 6)}°, Dec ${signedDeg(dec, 6)}° (ICRS) · FoV ${fov}° · ${size} × ${size} px, TAN`),
+      `Centre RA ${deg(ra, 6)}°, Dec ${signedDeg(dec, 6)}° (ICRS) · ${extent(fov, size, field.fov)}`),
     line('caption-orient', `North is up, east is left. The scale bar is ${scale.label} long.`),
     line('caption-credit', instead ? TILES_CREDIT : HIPS2FITS_CREDIT),
   );

@@ -3,7 +3,7 @@
 // every zoom level (libvips' Deep Zoom layout: level L is full size, each level below it half the one above,
 // tile col,row at <path>/<level>/<col>_<row>.jpg, overlapping its neighbours by `overlap` pixels).
 //
-// The result is the same as a hips2fits cutout of the frame would be: a square of `size` pixels, gnomonic
+// The result is the same as a hips2fits cutout of the frame would be: `width` × `height` pixels, gnomonic
 // (TAN) around the frame's centre, north up and turned anticlockwise by frame.rotation degrees, with the image
 // drawn where it lies and transparent elsewhere. Each tile is placed with its own affine transform, which is
 // exact to far below a pixel at any zoom the page asks for.
@@ -85,11 +85,11 @@ export function skyToPixel(wcs, ra, dec) {
 }
 
 // The sky position of a pixel of the cutout (the inverse of webb.js's toPixel).
-function frameToSky(px, py, frame, size) {
-  const perPx = (2 * Math.tan((frame.fov / 2) * DEG)) / size;
+function frameToSky(px, py, frame, { width, height }) {
+  const perPx = (2 * Math.tan((frame.fov / 2) * DEG)) / width;
   const r = (frame.rotation ?? 0) * DEG;
-  const X = px - size / 2;
-  const Y = py - size / 2;
+  const X = px - width / 2;
+  const Y = py - height / 2;
   const x = X * Math.cos(r) - Y * Math.sin(r);
   const y = X * Math.sin(r) + Y * Math.cos(r);
   const xi = -x * perPx;
@@ -105,8 +105,8 @@ function frameToSky(px, py, frame, size) {
 }
 
 /** The zoom level whose pixels are no coarser than the cutout's, and how many full-size pixels one of its pixels spans. */
-export function levelFor(tiles, frame, size) {
-  const perOut = frame.fov / size; // degrees per cutout pixel
+export function levelFor(tiles, frame, { width }) {
+  const perOut = frame.fov / width; // degrees per cutout pixel
   const steps = Math.max(0, Math.floor(Math.log2(perOut / tiles.wcs.scale)));
   const level = Math.max(0, tiles.maxLevel - steps);
   return { level, factor: 2 ** (tiles.maxLevel - level) };
@@ -120,7 +120,7 @@ export function tilesFor(tiles, frame, size, level, factor) {
   const ys = [];
   for (let i = 0; i <= 8; i += 1) {
     for (let j = 0; j <= 8; j += 1) {
-      const sky = frameToSky((i / 8) * size, (j / 8) * size, frame, size);
+      const sky = frameToSky((i / 8) * size.width, (j / 8) * size.height, frame, size);
       const p = sky && skyToPixel(tiles.wcs, sky[0], sky[1]);
       if (!p) continue;
       xs.push(p[0] / factor);
@@ -148,7 +148,7 @@ async function loadTile(url) {
 }
 
 /**
- * A PNG Blob of `size` × `size` pixels showing `frame` ({ ra, dec, fov, rotation }) drawn from the image's
+ * A PNG Blob of `size` ({ width, height } pixels) showing `frame` ({ ra, dec, fov, rotation }) drawn from the image's
  * tiles, or null when the image does not reach into the frame. A tile that cannot be loaded is an error
  * that names the tile store and the HTTP status.
  */
@@ -159,13 +159,13 @@ export async function drawFromTiles(tiles, frame, size, { base = '' } = {}) {
   if (wanted.length > MAX_TILES) throw new Error(`${wanted.length} tiles needed for one picture (at most ${MAX_TILES})`);
   const bitmaps = await Promise.all(wanted.map(([col, row]) => loadTile(`${base}${tiles.path}/${level}/${col}_${row}.jpg`)));
   const canvas = typeof OffscreenCanvas === 'function'
-    ? new OffscreenCanvas(size, size)
-    : Object.assign(document.createElement('canvas'), { width: size, height: size });
+    ? new OffscreenCanvas(size.width, size.height)
+    : Object.assign(document.createElement('canvas'), size);
   const c = canvas.getContext('2d');
   c.imageSmoothingEnabled = true;
   c.imageSmoothingQuality = 'high';
   // A point of the level (x, y), in level pixels, on the cutout.
-  const place = (x, y) => toPixel(...pixelToSky(tiles.wcs, x * factor, y * factor), frame, size);
+  const place = (x, y) => toPixel(...pixelToSky(tiles.wcs, x * factor, y * factor), frame, size.width, size.height);
   const T = tiles.tileSize;
   const ov = tiles.overlap;
   wanted.forEach(([col, row], i) => {

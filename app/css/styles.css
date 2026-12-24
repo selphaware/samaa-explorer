@@ -708,7 +708,14 @@ input[aria-invalid="true"] {
   color: var(--vellum);
 }
 
-.source-switch svg {
+.layout-choice svg {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+
+.source-switch:not(.layout-choice) svg {
   fill: none;
   stroke: var(--webb);
   stroke-width: 1.4;
@@ -1732,17 +1739,20 @@ input[aria-invalid="true"] {
   stroke-linecap: round;
 }
 
-/* ---- from 1100 px: the sky map and the picture in one row, the map's controls on top of the map ---- */
+/* ---- from 1100 px: the sky map and the picture side by side, or behind tabs and as large as the window ---- */
 
 .side-title,
 .map-panel {
   display: none;
 }
 
-/* Choosing a field and seeing it need no switching. The map's controls (field of view, Explore this
+/* The viewer chooses which (body[data-layout], set by main.js).
+   Side by side, choosing a field and seeing it need no switching. The map's controls (field of view, Explore this
    field, centre, the Webb list) sit above the map, level with the picture's buttons above the picture;
    help and legend below the map, the caption below the picture, the table below both. The plates are
-   as large as the window's height allows; the page is as wide as they are, so the header lines up. */
+   as large as the window's height allows; the page is as wide as they are, so the header lines up.
+   Behind tabs, the map and the picture take turns in one frame as wide as the page, in the same order:
+   controls or buttons, plate, then help and legend or the caption, then the table. */
 @media (min-width: 1100px) and (min-height: 600px) {
   .page {
     --plate: calc(100vh - 180px);
@@ -1750,9 +1760,40 @@ input[aria-invalid="true"] {
     padding: 0 40px;
   }
 
+  [data-layout="tabs"] .page {
+    max-width: calc(2.5 * var(--plate) + 80px);
+  }
+
   .workspace {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 28px 36px;
+  }
+
+  [data-layout="tabs"] .image-panel {
+    grid-column: 1 / -1;
+    scroll-margin-top: 12px;
+  }
+
+  /* Both panels' headings are as tall as the layout choice, so the plates stay level. */
+  .map-panel .panel-head,
+  .image-panel .panel-head {
+    align-items: center;
+    min-height: 34px;
+  }
+
+  [data-layout="tabs"] .image-frame {
+    aspect-ratio: auto;
+    height: min(var(--plate), calc(100vw - 80px));
+    container-type: size;
+  }
+
+  /* The marks belong to the picture, which for a moment may not fill the frame: while it is fetched again
+     after the window changed shape. */
+  [data-layout="tabs"] .sky-overlay {
+    inset: 0;
+    margin: auto;
+    width: min(100cqw, 100cqh * var(--shape, 1));
+    height: min(100cqh, 100cqw / var(--shape, 1));
   }
 
   .table-panel,
@@ -1790,13 +1831,17 @@ input[aria-invalid="true"] {
     display: inline;
   }
 
+  [data-layout="tabs"] .image-panel[data-view="image"] .map-notes {
+    display: none;
+  }
+
   .map-frame {
     background-image: none;
   }
 
   /* The controls strip on top of the map: field of view and Explore this field first, then the centre
      and the Webb list; it wraps as the column narrows. */
-  .map-panel .skymap-tools {
+  [data-layout] .skymap-tools {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -1804,33 +1849,33 @@ input[aria-invalid="true"] {
     margin: 0 0 10px;
   }
 
-  .map-panel .fov-control {
+  [data-layout] .fov-control {
     flex: 1 1 280px;
     order: 1;
   }
 
-  .map-panel .explore-here {
+  [data-layout] .explore-here {
     flex: 0 0 auto;
     order: 2;
   }
 
-  .map-panel .skymap-readout {
+  [data-layout] .skymap-readout {
     flex: 1 1 230px;
     order: 3;
   }
 
-  .map-panel .webb-control {
+  [data-layout] .webb-control {
     flex: 0 1 auto;
     order: 4;
   }
 
-  .map-panel .webb-control select {
+  [data-layout] .webb-control select {
     flex: 0 1 15rem;
     width: 15rem;
   }
 
   /* The picture's buttons sit at the foot of a row as tall as the map's controls (main.js sets it). */
-  [data-layout="side-by-side"] #image-panel .image-tools {
+  [data-layout] #image-panel .image-tools {
     align-items: flex-end;
     align-content: flex-end;
   }

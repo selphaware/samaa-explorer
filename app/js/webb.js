@@ -123,26 +123,38 @@ export function choosePicture(image, field) {
  * edges sit square ({ ra, dec, fov, rotation }); otherwise the field itself, north up. `rotation` is
  * hips2fits's rotation_angle: a positive angle turns the cutout anticlockwise, which squares a picture whose
  * edges run clockwise by that angle. hips2fits draws north up and east left in the TAN plane.
+ * `aspect` is the cutout's width over its height (1 or more); `fov` is always across the width.
  */
-export function pictureFrame(picture, field) {
+export function pictureFrame(picture, field, aspect = 1) {
   const [ra0, dec0] = centreOf(picture.corners);
   const pts = picture.corners.map(([ra, dec]) => toPlane(ra, dec, ra0, dec0));
   // Sides in north-up picture terms (x right = west, y down = south), degrees of the tangent plane.
   const side = (i) => [-(pts[i + 1][0] - pts[i][0]), -(pts[i + 1][1] - pts[i][1])];
   const [a, b] = [side(0), side(1)];
   const longest = Math.max(Math.hypot(...a), Math.hypot(...b));
-  if (longest > field.fov) return { ra: field.ra, dec: field.dec, fov: field.fov, rotation: 0 };
-  let angle = Math.atan2(a[1], a[0]) / DEG; // positive: the side runs clockwise from the picture's x axis
+  if (longest > field.fov) return { ra: field.ra, dec: field.dec, fov: widened(field.fov, aspect), rotation: 0 };
+  const slope = Math.atan2(a[1], a[0]) / DEG;
+  let angle = slope; // positive: the side runs clockwise from the picture's x axis
   angle -= 90 * Math.round(angle / 90);
   if (angle <= -45) angle += 90;
+  // Once turned, one side lies across and the other upright: the width that takes in both.
+  const flat = Math.abs(Math.cos((slope - angle) * DEG)) > 0.5;
+  const across = Math.hypot(...(flat ? a : b));
+  const upright = Math.hypot(...(flat ? b : a));
+  const width = aspect === 1 ? longest : Math.max(across, upright * aspect);
   // Not below the form's smallest field: the HiPS holds only a hundred pixels or so across a tiny picture.
-  const fov = Math.max(MIN_FOV, (2 * Math.atan((Math.tan(longest * DEG) * 1.04) / 2)) / DEG);
+  const fov = Math.max(MIN_FOV, (2 * Math.atan((Math.tan(width * DEG) * 1.04) / 2)) / DEG);
   return {
     ra: Number(ra0.toFixed(6)),
     dec: Number(dec0.toFixed(6)),
     fov: Number(fov.toPrecision(3)),
     rotation: Math.abs(angle) >= 0.2 ? Number(angle.toFixed(2)) : 0, // under 0.2° the tilt is a pixel or two
   };
+}
+
+/** The field across the width of a cutout `aspect` times as wide as high that shows `fov` degrees up its height. */
+export function widened(fov, aspect) {
+  return aspect === 1 ? fov : Number(((2 * Math.atan(Math.tan((fov / 2) * DEG) * aspect)) / DEG).toPrecision(6));
 }
 
 /**
@@ -172,7 +184,7 @@ export async function maskPicture(blob, picture, frame) {
 
   // Keep only the inside of the picture's corners, pulled in by about a pixel (the edge blends with what lies
   // outside it).
-  const pts = picture.corners.map(([ra, dec]) => toPixel(ra, dec, frame, w));
+  const pts = picture.corners.map(([ra, dec]) => toPixel(ra, dec, frame, w, h));
   const cx = pts.reduce((t, p) => t + p[0], 0) / pts.length;
   const cy = pts.reduce((t, p) => t + p[1], 0) / pts.length;
   c.globalCompositeOperation = 'destination-in';
@@ -235,14 +247,14 @@ export async function maskPicture(blob, picture, frame) {
   return { blob: png, share: kept / n };
 }
 
-// Sky → pixel in a hips2fits cutout of `frame` ({ ra, dec, fov, rotation }) `size` pixels square.
-export function toPixel(ra, dec, frame, size) {
+// Sky → pixel in a hips2fits cutout of `frame` ({ ra, dec, fov, rotation }), `width` × `height` pixels.
+export function toPixel(ra, dec, frame, width, height = width) {
   const [xi, eta] = toPlane(ra, dec, frame.ra, frame.dec) ?? [Infinity, Infinity];
-  const perPx = (2 * Math.tan((frame.fov / 2) * DEG)) / size; // tangent-plane units per pixel
+  const perPx = (2 * Math.tan((frame.fov / 2) * DEG)) / width; // tangent-plane units per pixel
   const x = -(xi * DEG) / perPx; // east is left
   const y = -(eta * DEG) / perPx; // north is up
   const r = (frame.rotation ?? 0) * DEG;
-  return [size / 2 + x * Math.cos(r) + y * Math.sin(r), size / 2 - x * Math.sin(r) + y * Math.cos(r)];
+  return [width / 2 + x * Math.cos(r) + y * Math.sin(r), height / 2 - x * Math.sin(r) + y * Math.cos(r)];
 }
 
 // The direction halfway between points on the sky (the mean of their unit vectors), as [ra, dec] in degrees.
