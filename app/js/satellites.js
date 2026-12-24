@@ -94,7 +94,10 @@ export async function createSatelliteSky(doc) {
     at = ms;
     frame = frameAt(ms);
     view.count = 0;
-    if (!usable(ms)) return view;
+    if (!usable(ms)) {
+      for (const item of items.values()) refresh(item); // no longer where they were
+      return view;
+    }
     // A share of the satellites gets a fresh SGP4 position each time; any that are too far off, at once.
     const share = Math.ceil(n / 60);
     for (let k = 0; k < share; k += 1) {
@@ -163,7 +166,7 @@ export async function createSatelliteSky(doc) {
     if (!it) {
       it = {
         id: `s${doc.id[i]}`, layer: 'sats', kind: doc.kinds[doc.kind[i]], name: doc.name[i], also: doc.also[doc.id[i]] ?? '',
-        number: doc.id[i], launched: doc.year[i], turns: doc.n[i], index: i, shown: false, x: 0, y: 0, z: 1, dist: 0,
+        number: doc.id[i], launched: doc.year[i], turns: doc.n[i], index: i, placed: false, shown: false, x: 0, y: 0, z: 1, dist: 0,
       };
       items.set(i, it);
       refresh(it);
@@ -184,7 +187,8 @@ export async function createSatelliteSky(doc) {
 
   function refresh(it) {
     const seen = usable(at) && !lost[it.index] ? look(it.index, at, frame) : null;
-    it.shown = Boolean(seen) && seen.height > 0;
+    it.placed = Boolean(seen); // its direction is known, if only through the Earth
+    it.shown = it.placed && seen.height > 0;
     if (seen) Object.assign(it, seen);
   }
 
@@ -262,13 +266,13 @@ export async function createSatelliteSky(doc) {
       }
       return best;
     },
-    /** Its way across the sky from a while before `at` to a while after: unit vectors, only while it is up. */
-    track(it) {
+    /** Its way across the sky from a while before `at` to a while after: unit vectors while it is up (or down), else null. */
+    track(it, up = true) {
       const span = Math.min(6 * 3600, (86400 / it.turns) * 0.25) * 1000;
       const pts = [];
       for (let k = -40; k <= 40; k += 1) {
         const p = look(it.index, at + (span * k) / 40);
-        pts.push(p && p.height > 0 ? p : null);
+        pts.push(p && p.height > 0 === up ? p : null);
       }
       return pts;
     },

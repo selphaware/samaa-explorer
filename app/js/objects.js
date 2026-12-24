@@ -14,8 +14,9 @@ const STORAGE_LAYERS = 'samaa.layers'; // the legends switched off, comma-separa
 const STORAGE_FROM = 'samaa.from'; // where the sky is seen from: 'centre', or { lat, lon } for a shared location
 const LONDON = { lat: 51.5074, lon: -0.1278, name: 'London' };
 const TICK_MS = 10000; // how often "now" is brought up to date
-const MAX_RESULTS = 8;
-const MAX_LISTED = 120; // when a whole group is asked for from its legend
+const MAX_LISTED = 120; // names in the list under the search box
+const COUNTED_FROM = 9; // a search that finds this many or more says how many
+const PAGE_ROWS = 6; // Page Up and Page Down in that list
 
 const CRAFT = {
   telescope: { many: 'Space telescopes', one: 'Space telescope' },
@@ -79,6 +80,8 @@ export function createObjects(els, skymap, callbacks) {
 
   const picked = new Map(); // legend type → its name: only these are shown; empty shows everything
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const touch = matchMedia('(hover: none) and (pointer: coarse)'); // phones and tablets
+  const inOrder = new Intl.Collator('en', { numeric: true });
   const off = readLayers();
   for (const name of off) skymap?.setLayer(name, false);
   wireLegend();
@@ -113,7 +116,7 @@ export function createObjects(els, skymap, callbacks) {
     /** What the picture panel needs about an object: its photograph (or null) and a line of facts. */
     pictureOf(item) {
       const id = photoId(item);
-      return { photo: id ? { ...photos[id], url: `img/bodies/${id}.jpg` } : null, name: item.layer === 'sats' ? theSat(item) : item.name, facts: facts(item), when: whenText(), from: from ? from.name : 'the centre of the Earth' };
+      return { photo: id ? { ...photos[id], url: `img/bodies/${id}.jpg` } : null, name: item.layer === 'sats' ? theSat(item) : item.name, facts: facts(item), below: item.layer === 'sats' && !item.shown, when: whenText(), from: from ? from.name : 'the centre of the Earth' };
     },
     pick(id) {
       const item = find(id);
@@ -172,7 +175,7 @@ export function createObjects(els, skymap, callbacks) {
       sats = await createSatelliteSky(doc);
       sats.setPlace(from);
       moveTo(live ? Date.now() : shownAt);
-      skymap?.setSatellites(sats);
+      skymap?.setSatellites(sats, whereItIs);
       renderSatLegend();
       pulse();
       setInterval(countSatellites, 5000);
@@ -240,11 +243,10 @@ export function createObjects(els, skymap, callbacks) {
   function follow() {
     if (!chosen || chosen.item.layer === 'exo' || !callbacks.mayFollow()) return;
     const at = chosen.item.at ?? chosen.item;
-    if (at.layer === 'sats' && !at.shown && callbacks.isFramed(chosen)) {
-      go(at); // it has set: says when it is back
-      return;
-    }
-    if (!at.shown) return;
+    if (at.layer === 'sats') {
+      if (pass && pass.up !== at.shown) pass = passOf(at); // it has risen or set
+      if (!at.placed) return;
+    } else if (!at.shown) return;
     const { ra, dec } = toDegrees(at);
     const turn = Math.hypot((((ra - chosen.ra + 540) % 360) - 180) * Math.cos((dec * Math.PI) / 180), dec - chosen.dec);
     if (turn < chosen.fov / 100) return;
@@ -341,19 +343,23 @@ export function createObjects(els, skymap, callbacks) {
   function go(item, { keepField = false } = {}) {
     missing = '';
     const at = item.at ?? item;
-    if (item.layer === 'sats') pass = { item, ...(sats.pass(item, shownAt) ?? { never: true }) };
-    if (item.layer === 'sats' && !item.shown) {
+    if (item.layer === 'sats') pass = passOf(item);
+    // A satellite below the horizon is gone to all the same: the map shows its direction through the Earth.
+    if (item.layer === 'sats' && !item.placed) {
       chosen = null;
-      missing = notUp(item);
+      missing = sats.usable(shownAt) ? `${item.name}: its last known orbit no longer gives a position.`
+        : `${item.name}: the orbits here are only good for about a week around ${dateText(sats.collected)}, so it cannot be placed ${live ? 'now' : 'on this date'}.`;
+      skymap?.say(missing);
       callbacks.onTimeChanged(); // shows it under the form
       return;
     }
-    if (item.layer !== 'exo' && !at.shown) {
+    if (item.layer !== 'exo' && item.layer !== 'sats' && !at.shown) {
       chosen = null;
       const until = item.until != null ? sky.from + item.until * 86400000 : null;
       missing = until && shownAt > until
         ? `${item.name}: JPL’s published positions end on ${dateText(until)}, so it cannot be placed ${live ? 'now' : 'on this date'}.`
         : `${item.name} has no position ${live ? 'now' : 'on this date'}.`;
+      skymap?.say(missing);
       els.hint.textContent = missing;
       els.hint.hidden = false;
       return;
@@ -361,6 +367,11 @@ export function createObjects(els, skymap, callbacks) {
     const field = keepField && chosen ? chosen.fov : fieldFor(item);
     if (off.has(item.layer)) setLayer(item.layer, true); // asked for by name: show its kind again
     callbacks.onPick(frame(item, field), { keepZoom: keepField });
+  }
+
+  // The pass a satellite is making, or its next one; `up` is whether it was above the horizon when this was worked out.
+  function passOf(item) {
+    return { item, up: item.shown, ...(sats.pass(item, shownAt) ?? { never: true }) };
   }
 
   function frame(item, fov) {
@@ -405,7 +416,7 @@ export function createObjects(els, skymap, callbacks) {
   function farText(item) {
     if (item.layer === 'exo') return item.ly == null ? '' : `${item.ly >= 100 ? Math.round(item.ly).toLocaleString('en-US') : item.ly.toFixed(1)} light-years away`;
     const at = item.at ?? item;
-    if (at.layer === 'sats') return at.shown ? `${heightText(at)} up` : 'below the horizon';
+    if (at.layer === 'sats') return at.shown ? `${heightText(at)} up` : at.placed ? 'below the horizon' : 'no orbit for this date';
     return at.shown ? `${distanceText(at.dist)} away` : '';
   }
 
@@ -425,12 +436,20 @@ export function createObjects(els, skymap, callbacks) {
     return `${/^(International|Hubble|Tiangong|Chandra|Fermi|Solar)/.test(item.name) ? 'the ' : ''}${item.name}`;
   }
 
+  // Under the chosen satellite's name on the map; nothing while it is in the sky.
+  function whereItIs(item) {
+    if (item.shown || !from) return [];
+    const lines = [`below the horizon at ${from.name}`];
+    if (pass?.item !== item || pass.up) return lines;
+    if (pass.never) return [...lines, 'it does not rise there in the next two days'];
+    const days = Math.round((new Date(pass.rises).setHours(0, 0, 0, 0) - new Date(shownAt).setHours(0, 0, 0, 0)) / 86400000);
+    const day = days === 0 ? '' : days === 1 ? (live ? ' tomorrow' : ' the next day') : ` on ${dateText(pass.rises)}`;
+    return [...lines, `it rises at ${timeText(pass.rises)}${day} in the ${COMPASS[Math.round(pass.from / 45) % 8]}`];
+  }
+
   function notUp(item) {
-    if (!sats.usable(shownAt)) {
-      return `${item.name}: the orbits here are only good for about a week around ${dateText(sats.collected)}, so it cannot be placed ${live ? 'now' : 'on this date'}.`;
-    }
-    const start = `${capital(theSat(item))} is below the horizon at ${from.name} ${live ? 'now' : 'then'}.`;
-    const anyway = ' To follow it all the way round, choose “the centre of the Earth” under the map.';
+    const start = `${capital(theSat(item))} is below the horizon at ${from.name} ${live ? 'now' : 'then'}. The map shows its direction, through the Earth.`;
+    const anyway = ' To see where it is over the Earth, choose “the centre of the Earth” under the map.';
     if (pass.never) {
       return `${start} It does not come up there in the next two days${item.turns < 1.1 ? '' : ': its orbit does not reach that far north or south'}.${anyway}`;
     }
@@ -439,6 +458,7 @@ export function createObjects(els, skymap, callbacks) {
   }
 
   function explainSat(item) {
+    if (!item.shown) return notUp(item);
     const docked = item.with ? `${item.name} is docked at, or flying beside, the ${item.with.name}. ` : '';
     const who = capital(theSat(item));
     const year = item.launched ? `, launched in ${item.launched},` : '';
@@ -813,9 +833,9 @@ export function createObjects(els, skymap, callbacks) {
     return entries;
   }
 
+  // Everything whose name holds the text, the best match first: { entries, total }, at most MAX_LISTED entries.
   function search(text) {
     const q = plain(text);
-    if (!q) return [];
     index ??= buildIndex();
     const found = [];
     for (const e of index) {
@@ -826,24 +846,39 @@ export function createObjects(els, skymap, callbacks) {
         const score = (key === q ? 30 : at === 0 ? 20 : key[at - 1] === ' ' ? 12 : 4) - (i ? 3 : 0);
         best = Math.max(best, score);
       });
-      if (best) found.push([best + e.weight, e]);
+      if (best) found.push({ score: best + e.weight, name: e.name, entry: e });
     }
     if (sats && q.length > 1) {
       satNames ??= sats.doc.name.map((name, i) => `${plain(name)}|${plain(sats.doc.also[sats.doc.id[i]] ?? '')}|${sats.doc.id[i]}`);
-      let more = 0;
-      for (let i = 0; i < satNames.length && more < 40; i += 1) {
+      for (let i = 0; i < satNames.length; i += 1) {
         const at = satNames[i].indexOf(q);
         if (at < 0) continue;
-        more += 1;
-        const item = sats.item(i);
+        const kind = sats.doc.kinds[sats.doc.kind[i]];
         const starts = at === 0 || satNames[i][at - 1] === '|'; // the catalogue's own name counts as much: 'ISS (ZARYA)'
         const whole = starts && /[| (]/.test(satNames[i][at + q.length] ?? '|');
-        const special = item.kind === 'station' || item.kind === 'science';
-        const score = (whole ? 30 : starts ? 20 : /[ |]/.test(satNames[i][at - 1]) ? 12 : 4) + (special ? 3.4 : 0.5) - (item.with ? 1 : 0);
-        found.push([score, { name: item.name, detail: [kindText(item), farText(item)].join(' · '), item }]);
+        const special = kind === 'station' || kind === 'science';
+        const docked = kind === 'station' && sats.item(i).with;
+        const score = (whole ? 30 : starts ? 20 : /[ |]/.test(satNames[i][at - 1]) ? 12 : 4) + (special ? 3.4 : 0.5) - (docked ? 1 : 0);
+        found.push({ score, name: sats.doc.name[i], sat: i });
       }
     }
-    return found.sort((a, b) => b[0] - a[0] || a[1].name.length - b[1].name.length).slice(0, MAX_RESULTS).map(([, e]) => e);
+    // Equally good: satellites after the rest, in the order of their numbers (F2 before F10); the rest shortest first.
+    const isSat = (f) => (f.sat === undefined ? 0 : 1);
+    found.sort((a, b) => b.score - a.score || isSat(a) - isSat(b)
+      || (isSat(a) ? inOrder.compare(a.name, b.name) : a.name.length - b.name.length));
+    const entries = found.slice(0, MAX_LISTED).map(({ entry: e, sat }) => {
+      if (e) return e;
+      const item = sats.item(sat);
+      return { name: item.name, detail: [kindText(item), farText(item)].join(' · '), item };
+    });
+    return { entries, total: found.length };
+  }
+
+  function showSearch() {
+    const { entries, total } = search(els.search.value);
+    const all = total.toLocaleString('en-US');
+    showResults(entries, total > MAX_LISTED ? `First ${MAX_LISTED} of ${all}. Type more to narrow it down.`
+      : total >= COUNTED_FROM ? `${all} found` : '');
   }
 
   function listGroup(test, title, order = (a, b) => a.name.localeCompare(b.name), more = []) {
@@ -855,7 +890,7 @@ export function createObjects(els, skymap, callbacks) {
     els.search.value = '';
     const cut = entries.length > MAX_LISTED ? ` (${MAX_LISTED} of ${entries.length.toLocaleString('en-US')})` : '';
     showResults(entries.slice(0, MAX_LISTED), title + cut);
-    els.search.focus({ preventScroll: true });
+    if (!touch.matches) els.search.focus({ preventScroll: true }); // on a phone the keyboard would cover the list
     els.search.scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' });
   }
 
@@ -879,7 +914,6 @@ export function createObjects(els, skymap, callbacks) {
       detail.className = 'result-detail';
       detail.textContent = e.detail;
       li.append(name, detail);
-      li.addEventListener('pointerdown', (ev) => ev.preventDefault()); // keep the focus, so blur does not close first
       li.addEventListener('click', () => choose(i));
       return li;
     });
@@ -891,8 +925,8 @@ export function createObjects(els, skymap, callbacks) {
       rows.unshift(head);
     }
     els.results.replaceChildren(...rows);
-    els.results.scrollTop = 0;
     els.results.hidden = false;
+    els.results.scrollTop = 0;
     els.search.setAttribute('aria-expanded', 'true');
   }
 
@@ -917,20 +951,35 @@ export function createObjects(els, skymap, callbacks) {
 
   function wireSearch() {
     els.search.addEventListener('input', () => {
-      if (els.search.value.trim()) showResults(search(els.search.value));
+      if (plain(els.search.value)) showSearch();
       else hideResults();
     });
-    els.search.addEventListener('blur', hideResults);
+    // The list closes when something else is pressed or focused, not whenever the box loses the focus: its
+    // scrollbar can be dragged, and on a phone scrolling it puts the keyboard away and leaves it open.
+    const finder = els.search.parentElement;
+    document.addEventListener('pointerdown', (ev) => {
+      if (!finder.contains(ev.target)) hideResults();
+    }, true);
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Escape' || els.results.hidden) return;
+      ev.preventDefault();
+      hideResults();
+    });
+    els.search.addEventListener('blur', (ev) => {
+      if (ev.relatedTarget && !finder.contains(ev.relatedTarget)) hideResults();
+    });
+    els.results.addEventListener('mousedown', (ev) => ev.preventDefault()); // the focus stays in the box
+    els.results.addEventListener('touchmove', () => els.search.blur(), { passive: true });
     els.search.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Escape') {
-        if (!els.results.hidden) ev.preventDefault();
-        hideResults();
-      } else if (ev.key === 'Enter') {
+      if (ev.key === 'Enter') {
         ev.preventDefault();
         choose(active < 0 ? 0 : active);
-      } else if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && options.length) {
+      } else if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp'].includes(ev.key) && options.length) {
         ev.preventDefault();
-        active = (active + (ev.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
+        const last = options.length - 1;
+        if (ev.key === 'ArrowDown') active = active < last ? active + 1 : 0;
+        else if (ev.key === 'ArrowUp') active = active > 0 ? active - 1 : last;
+        else active = Math.max(0, Math.min(last, active + (ev.key === 'PageDown' ? PAGE_ROWS : -PAGE_ROWS)));
         const rows = els.results.querySelectorAll('[role="option"]');
         rows.forEach((row, i) => row.setAttribute('aria-selected', String(i === active)));
         rows[active].scrollIntoView({ block: 'nearest' });

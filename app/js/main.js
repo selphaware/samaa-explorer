@@ -860,6 +860,7 @@ async function loadImages(state) {
 
 // Said under the survey picture when the field is framed on something it cannot show.
 function skyBehind(body, about) {
+  if (about.below) return `${about.name[0].toUpperCase()}${about.name.slice(1)} was below the horizon at ${about.from} when you pressed Explore. This is the sky in its direction, on the far side of the Earth. The survey took this picture years ago.`;
   if (body.layer === 'sats') return `The sky behind ${about.name}, as seen from ${about.from}, at the moment you pressed Explore. It moves on within seconds, and the survey took this picture years ago.`;
   if (body.layer === 'exo') return `The sky around ${body.name}. Its planets are too faint and too close to it to be seen in a picture like this.`;
   return `The sky where ${body.name} was when you pressed Explore. The survey took this picture years ago, so ${body.name} is not in it.`;
@@ -1154,7 +1155,7 @@ function renderPhotoCaption({ body, photo, about, view }) {
     line('caption-target', body.name),
     line('caption-field', about.facts),
     line('caption-survey', `A NASA photograph of ${photographed(body)}, not a view of it ${about.when}.`),
-    line('caption-coords', `On the sky at RA ${deg(view.ra, 5)}°, Dec ${signedDeg(view.dec, 5)}° (ICRS), as seen from ${about.from}`),
+    line('caption-coords', `On the sky at RA ${deg(view.ra, 5)}°, Dec ${signedDeg(view.dec, 5)}° (ICRS), as seen from ${about.from}${about.below ? ', through the Earth: it is below the horizon' : ''}`),
     credit,
   );
 }
