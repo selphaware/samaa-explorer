@@ -19,7 +19,7 @@ from PIL import Image, ImageDraw
 
 HERE = pathlib.Path(__file__).resolve().parent
 AGENT = {'User-Agent': 'samaa-explorer (https://github.com/selphaware/samaa-explorer)'}
-SIZE = 900
+SIZE = 800
 Image.MAX_IMAGE_PIXELS = None
 
 
@@ -36,6 +36,20 @@ def record(nasa_id):
     order = ['~large.jpg', '~orig.jpg', '~medium.jpg', '~orig.png', '~orig.tif', '~small.jpg']
     href = next(h for end in order for h in hrefs if h.lower().endswith(end))
     return data, href
+
+
+def framed(image, margin=0.06):
+    """The picture cut to the body in it (whatever is not black), with a little space around."""
+    small = image.convert('L')
+    small.thumbnail((160, 160))
+    box = small.point(lambda v: 255 if v > 26 else 0).getbbox()
+    if not box:
+        return image
+    k = image.width / small.width
+    left, top, right, bottom = (v * k for v in box)
+    pad = margin * max(right - left, bottom - top)
+    return image.crop((max(0, round(left - pad)), max(0, round(top - pad)),
+                       min(image.width, round(right + pad)), min(image.height, round(bottom + pad))))
 
 
 def emit(name, blob):
@@ -68,12 +82,19 @@ def main():
         if box:  # left top right bottom, per mille of the picture
             w, h = image.size
             image = image.crop([box[0] * w // 1000, box[1] * h // 1000, box[2] * w // 1000, box[3] * h // 1000])
-        image.thumbnail((SIZE, SIZE), Image.LANCZOS)
+        if row.get('fit') != 'no':
+            image = framed(image)
+        # A square with the picture whole inside it, on the black it was taken against.
+        scale = SIZE / max(image.size)
+        image = image.resize((round(image.width * scale), round(image.height * scale)), Image.LANCZOS)
+        square = Image.new('RGB', (SIZE, SIZE))
+        square.paste(image, ((SIZE - image.width) // 2, (SIZE - image.height) // 2))
+        image = square
         buffer = io.BytesIO()
-        image.save(buffer, 'JPEG', quality=82, optimize=True, progressive=True)
+        image.save(buffer, 'JPEG', quality=80, optimize=True, progressive=True)
         emit(f"{row['body']}.jpg", buffer.getvalue())
         meta[row['body']] = {'nasa_id': row['nasa_id'], 'title': data.get('title'), 'date': data.get('date_created', '')[:10],
-                             'credit': credit, 'width': image.width, 'height': image.height,
+                             'credit': credit,
                              'description': (data.get('description') or '')[:600]}
     if mode == 'sheet':
         across = 9
