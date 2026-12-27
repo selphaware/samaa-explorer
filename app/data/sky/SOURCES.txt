@@ -55,10 +55,11 @@ cuts them from the CDS HiPS at view time. Images: NASA, ESA, CSA, STScI, via ESA
 The second list, tools/webb/images.csv, holds the images ESA/Webb has released since, and those the HiPS hides under
 another: every image in ESA/Webb's list (https://esawebb.org/images/d2d/, 718 images, read 27 December 2026)
 that has a position, shows the sky without labels or insets, and is not a crop, zoom or rescaled copy of one that is
-here. The page draws them from this site's own tiles of ESA/Webb's full-size JPEGs (tiles/webb/<image>/<level>/
+here; and M92's picture, which has none but could be placed by its stars. The page draws them from this site's own tiles of ESA/Webb's full-size JPEGs (tiles/webb/<image>/<level>/
 <col>_<row>.jpg, made by tools/webb_tiles.py). Their positions are the ones ESA/Webb publishes, corrected by the
 shift, turn and stretch measured against Gaia DR3, the Hubble Source Catalog v3, Pan-STARRS DR2 or 2MASS
-(tools/webb/measured.json, tools/webb_check.py). Titles, release dates and credits of all the pictures are
+(tools/webb/measured.json, tools/webb_check.py); two hold no catalogued star and are as published
+(tools/webb/unsettled.csv). Titles, release dates and credits of all the pictures are
 ESA/Webb's (tools/webb/images.csv, tools/webb/cds_pictures.csv); tools/webb/left_out.csv lists pictures in the HiPS
 that are not used, and why. This work has made use of data from the European Space Agency (ESA) mission Gaia, of
 the Hubble Source Catalog and Pan-STARRS (MAST, STScI) and of 2MASS.
