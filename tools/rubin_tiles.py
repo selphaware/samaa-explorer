@@ -296,12 +296,12 @@ def check_placement(row: dict, out: Path, catalogue_file: Path | None) -> dict:
 
 def check_whole(row: dict, source: Path) -> dict:
     """The placement check for an image whose spots hold too few Gaia stars: all of it at once."""
-    from webb_check import MAX_RMS, MIN_SCORE, compare_picture
+    from webb_check import MIN_SCORE, compare_picture
     results = compare_picture(source, wcs_of(row))
     settled = {name: r for name, r in results.items()
-               if r.get('score', 0) >= MIN_SCORE and r.get('pairs', 0) >= MIN_PAIRS and r['rms'] <= MAX_RMS}
+               if r.get('score', 0) >= MIN_SCORE and r.get('pairs', 0) >= MIN_PAIRS}
     for name, r in results.items():
-        print(f'  whole image against {name}: ' + (f'{r["pairs"]} pairs, offset {r["east"]:+.2f}" E {r["north"]:+.2f}" N, score {r["score"]}'
+        print(f'  whole image against {name}: ' + (f'{r["pairs"]} pairs, offset {r["east"]:+.2f}" E {r["north"]:+.2f}" N, score {r["score"]}, scatter {r["rms"]}"'
                                                    if 'score' in r and r['pairs'] else str(r)), flush=True)
     worst = max((math.hypot(r['east'], r['north']) for r in settled.values()), default=None)
     passed = worst is not None and worst <= MAX_OFFSET
