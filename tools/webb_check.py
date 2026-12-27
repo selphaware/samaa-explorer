@@ -5,8 +5,8 @@
 ESA/Webb publishes each image's astrometry with it (a reference pixel and its sky position, the scale and
 the rotation; tools/webb/images.csv). For every image this finds the compact sources in the picture, turns
 them into sky positions with that astrometry and compares them with each catalogue that covers the field:
-Gaia DR3 (moved to the year Webb observed), 2MASS, the DESI Legacy Surveys (DR10, else DR9) and the Hubble
-Source Catalog. The offset is where the differences pile up; `score` says how far that pile stands above
+Gaia DR3 (moved to the year Webb observed) and the Hubble Source Catalog, and where those do not settle it
+Pan-STARRS DR2 and 2MASS. The offset is where the differences pile up; `score` says how far that pile stands above
 chance (in standard deviations of the pile's surroundings). From the pairs there it fits the shift, turn and stretch
 that would put the picture right. Nothing is changed here: build_webb_data.py reads the measurements kept in
 tools/webb/measured.json.
@@ -16,6 +16,7 @@ Needs pyvips (with its bundled libvips), numpy and scipy, and the internet.
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import math
@@ -44,18 +45,27 @@ def rows() -> list[dict]:
     return list(csv.DictReader(IMAGES_FILE.open(encoding='utf-8')))
 
 
-def published_wcs(row: dict) -> rubin_wcs.ImageWcs:
-    return rubin_wcs.ImageWcs(ra=float(row['ra']), dec=float(row['dec']), x=float(row['x']), y=float(row['y']),
-                              scale=float(row['scale_arcsec']) / 3600, north_left=float(row['north_left']))
+def published_wcs(row: dict, size: tuple[int, int] | None = None) -> rubin_wcs.ImageWcs:
+    """The astrometry ESA/Webb publishes, for a copy `size` pixels large (the size it is given for, if None)."""
+    k = size[0] / int(row['width']) if size else 1.0
+    if size and abs(size[1] - k * int(row['height'])) > 1.5:
+        raise SystemExit(f'{row["image"]}: the file is {size[0]} x {size[1]} px, not the shape of {row["width"]} x {row["height"]}')
+    return rubin_wcs.ImageWcs(ra=float(row['ra']), dec=float(row['dec']), x=float(row['x']) * k, y=float(row['y']) * k,
+                              scale=float(row['scale_arcsec']) / 3600 / k, north_left=float(row['north_left']))
 
 
 # ---- the picture ----
 
-def sources(path: Path, scale_arcsec: float) -> tuple[np.ndarray, tuple[int, int]]:
-    """Compact sources as rows of (x, y, strength) in full-size pixels, strongest first, and the picture's size."""
+def picture_size(path: Path) -> tuple[int, int]:
+    import pyvips
+    im = pyvips.Image.new_from_file(str(path))
+    return im.width, im.height
+
+
+def sources(path: Path, scale_arcsec: float) -> np.ndarray:
+    """Compact sources as rows of (x, y, strength) in full-size pixels, strongest first."""
     import pyvips
     im = pyvips.Image.new_from_file(str(path), access='sequential')
-    size = (im.width, im.height)
     k = max(1, int(WORK_SCALE / scale_arcsec))
     if im.bands > 3:
         im = im[:3]
@@ -85,14 +95,14 @@ def sources(path: Path, scale_arcsec: float) -> tuple[np.ndarray, tuple[int, int
         s = box.sum() or 1
         yy, xx = np.mgrid[-r:r + 1, -r:r + 1]
         fx[i], fy[i] = x + (box * xx).sum() / s, y + (box * yy).sum() / s
-    return np.column_stack([(fx + 0.5) * k, (fy + 0.5) * k, strength]), size
+    return np.column_stack([(fx + 0.5) * k, (fy + 0.5) * k, strength])
 
 
 # ---- catalogues: each answers rows of (ra, dec, brightness order: smaller is brighter) ----
 
 def fetch(url: str, data: dict | None = None, timeout: int = 120) -> str:
     body = urllib.parse.urlencode(data).encode() if data else None
-    for attempt in range(3):
+    for attempt in range(4):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, data=body, headers={'User-Agent': 'samaa.selpha.com position check'}), timeout=timeout) as r:
                 return r.read().decode('utf-8', 'replace')
@@ -100,7 +110,7 @@ def fetch(url: str, data: dict | None = None, timeout: int = 120) -> str:
             last = err
             if getattr(err, 'code', 0) in (400, 404):
                 break
-            time.sleep(4 * (attempt + 1))
+            time.sleep(8 * (attempt + 1))
     raise RuntimeError(str(last))
 
 
@@ -137,22 +147,19 @@ def twomass(ra, dec, radius):
     return numbers(table(fetch('https://irsa.ipac.caltech.edu/TAP/sync', {'QUERY': q, 'FORMAT': 'csv'})), 3)
 
 
-def legacy(ra, dec, radius):
-    for release in ('ls_dr10', 'ls_dr9'):
-        q = (f"SELECT TOP 20000 ra, dec, mag_z FROM {release}.tractor WHERE 't'=q3c_radial_query(ra, dec, {ra:.6f}, {dec:.6f}, {radius:.5f}) "
-             f"AND flux_z > 0.6 ORDER BY mag_z")
-        text = fetch('https://datalab.noirlab.edu/tap/sync', {'REQUEST': 'doQuery', 'LANG': 'ADQL', 'FORMAT': 'csv', 'QUERY':
-                     q.replace(f"'t'=q3c_radial_query(ra, dec, {ra:.6f}, {dec:.6f}, {radius:.5f})",
-                               f"1=CONTAINS(POINT('ICRS',ra,dec),CIRCLE('ICRS',{ra:.6f},{dec:.6f},{radius:.5f}))")})
-        t = numbers(table(text), 3)
-        if len(t):
-            return t
-    return np.empty((0, 3))
+def panstarrs(ra, dec, radius):
+    if dec < -30:
+        return np.empty((0, 3))
+    t = numbers(table(fetch('https://catalogs.mast.stsci.edu/api/v0.1/panstarrs/dr2/mean.csv?' + urllib.parse.urlencode(
+        {'ra': f'{ra:.6f}', 'dec': f'{dec:.6f}', 'radius': f'{min(radius, 0.3):.5f}', 'nDetections.gte': 3, 'pagesize': 30000,
+         'columns': '[raMean,decMean,iMeanPSFMag]'}))), 3)
+    t[t[:, 2] < 0, 2] = 99
+    return t[np.argsort(t[:, 2])]
 
 
 def hubble(ra, dec, radius):
     text = fetch('https://catalogs.mast.stsci.edu/api/v0.1/hsc/v3/summary/magaper2.csv?' + urllib.parse.urlencode(
-        {'ra': f'{ra:.6f}', 'dec': f'{dec:.6f}', 'radius': f'{min(radius, 0.08):.5f}', 'numimages.gte': 2, 'pagesize': 30000,
+        {'ra': f'{ra:.6f}', 'dec': f'{dec:.6f}', 'radius': f'{min(radius, 0.08):.5f}', 'numimages.gte': 1, 'pagesize': 30000,
          'columns': '[MatchRA,MatchDec,NumImages]'}))
     t = numbers(table(text), 3)
     if len(t):
@@ -160,7 +167,8 @@ def hubble(ra, dec, radius):
     return t
 
 
-CATALOGUES = {'Gaia DR3': gaia, '2MASS': twomass, 'Legacy Surveys': legacy, 'Hubble Source Catalog': hubble}
+CATALOGUES = {'Gaia DR3': gaia, 'Hubble Source Catalog': hubble, 'Pan-STARRS DR2': panstarrs, '2MASS': twomass}
+ENOUGH = 20  # a score this high settles it: the later (slower) catalogues are not asked
 
 
 # ---- comparison ----
@@ -258,12 +266,10 @@ def spread(a: np.ndarray) -> float:
 
 
 def check(row: dict, path: Path) -> dict:
-    w = published_wcs(row)
-    src, size = sources(path, float(row['scale_arcsec']))
-    out = {'image': row['image'], 'size': list(size), 'sources': len(src), 'catalogues': {}}
-    if size != (int(row['width']), int(row['height'])):
-        out['problem'] = f'the file is {size[0]} x {size[1]} px, images.csv says {row["width"]} x {row["height"]}'
-        return out
+    size = picture_size(path)
+    w = published_wcs(row, size)
+    src = sources(path, w.scale * 3600)
+    out = {'image': row['image'], 'size': list(size), 'sha256': hashlib.sha256(path.read_bytes()).hexdigest(), 'sources': len(src), 'catalogues': {}}
     pos = image_plane(w, src[:, :2])
     W, H = size
     cra, cdec = rubin_wcs.pixel_to_sky(w, W / 2, H / 2)
@@ -278,6 +284,8 @@ def check(row: dict, path: Path) -> dict:
         return (x > -m) & (y > -m) & (x < W + m) & (y < H + m)
 
     for name, ask in CATALOGUES.items():
+        if name in ('Pan-STARRS DR2', '2MASS') and any(c.get('score', 0) >= ENOUGH and c['pairs'] >= 8 for c in out['catalogues'].values()):
+            continue
         try:
             t_ = time.time()
             known = ask(cra, cdec, radius)

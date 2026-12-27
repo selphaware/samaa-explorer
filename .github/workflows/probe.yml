@@ -7,15 +7,22 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - uses: actions/cache@v4
+      - id: cache
+        uses: actions/cache/restore@v4
         with:
           path: large
-          key: webb-large-v1
+          key: webb-large-v2
       - run: python -m pip install --quiet "pyvips[binary]==3.2.0" pyvips-binary==8.18.8 numpy==2.5.5 scipy==1.18.1 pillow
+      - run: python -u probe/get.py
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: large
+          key: webb-large-v2
       - run: python -u probe/run.py
