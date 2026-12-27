@@ -14,4 +14,5 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install --quiet "pyvips[binary]==3.2.0" pyvips-binary==8.18.8 numpy scipy pillow playwright
+      - run: python -m playwright install --with-deps chromium-headless-shell
       - run: python -u probe/nine2.py
