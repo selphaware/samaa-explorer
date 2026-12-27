@@ -1,12 +1,28 @@
-import urllib.request, re, json, time
+import urllib.request, re, json, time, gzip, base64
 UA={'User-Agent':'samaa.selpha.com image index (one-off, low rate)'}
 def get(u):
-    for i in range(3):
+    err=None
+    for i in range(4):
         try:
-            with urllib.request.urlopen(urllib.request.Request(u,headers=UA),timeout=60) as r: return r.status, r.read().decode('utf-8','replace')
-        except urllib.error.HTTPError as e: return e.code, ''
-        except Exception as e: err=str(e); time.sleep(3)
-    return 0, err
-for u in ['https://esawebb.org/images/d2d/','https://esawebb.org/images/d2d/?page=2','https://noirlab.edu/public/images/d2d/','https://esawebb.org/robots.txt','https://esawebb.org/images/','https://esawebb.org/images/list/2/','https://noirlab.edu/public/images/archive/category/rubin/','https://noirlab.edu/public/images/archive/search/?adv=&facility=69','https://esawebb.org/copyright/']:
-    s,t=get(u); print('==',u,s,len(t)); print(re.sub(r'\s+',' ',t)[:900 if 'd2d' in u or 'robots' in u else 300]); time.sleep(1)
-s,t=get('https://esawebb.org/images/weic2617c/'); i=t.find('worldwidetelescope'); print('WWT', re.sub(r'\s+',' ',t[i-200:i+900])); print(re.findall(r'href="([^"]+\.(?:tif|jpg|json|xml))"',t)[:20])
+            with urllib.request.urlopen(urllib.request.Request(u,headers=UA),timeout=90) as r: return r.read().decode('utf-8','replace')
+        except Exception as e: err=e; time.sleep(4*(i+1))
+    print('FAILED',u,err); return ''
+def emit(name,obj):
+    t=base64.b64encode(gzip.compress(json.dumps(obj,separators=(',',':')).encode(),9)).decode()
+    for k in range(0,len(t),30000): print(f'FILE|{name}|{t[k:k+30000]}',flush=True)
+def crawl(base,stop=None,most=400):
+    out=[]; n=1; count=None
+    while n<=most:
+        t=get(f'{base}?page={n}' if n>1 else base)
+        if not t: break
+        d=json.loads(t); count=d.get('Count')
+        c=d['Collections']
+        for x in c: x.pop('Contact',None); x['Description']=re.sub(r'<[^>]+>',' ',x.get('Description') or '')[:700]
+        out+=c
+        if not c or not d.get('Next') or (stop and min(x['PublicationDate'] for x in c)<stop): break
+        n+=1; time.sleep(1.2)
+    print(base,'count',count,'read',len(out),'pages',n,flush=True); return out
+w=crawl('https://esawebb.org/images/d2d/'); print(json.dumps(w[0])[:3000]); emit('webb.json',w)
+r=crawl('https://noirlab.edu/public/images/d2d/','2025-06-01')
+k=[x for x in r if re.search('rubin',json.dumps(x),re.I)]; print('mention Rubin',len(k)); emit('rubin.json',k)
+print(json.dumps(next(x for x in k if 'noirlab' in x['ID']))[:2500])
