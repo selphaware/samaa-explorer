@@ -1,6 +1,8 @@
 """Checks where each Webb image of tools/webb/images.csv falls on the sky, against star and galaxy catalogues.
 
-  python tools/webb_check.py FOLDER OUT.json [IMAGE ...]     FOLDER holds the downloaded <image>.jpg files
+  python tools/webb_check.py FOLDER OUT.json [IMAGE ...]          FOLDER holds the downloaded <image>.jpg files
+  python tools/webb_check.py search FOLDER OUT.json IMAGE [...]   when the published scale or rotation is wrong
+  python tools/webb_check.py keep OUT.json [...]                  writes tools/webb/measured.json from the findings
 
 ESA/Webb publishes each image's astrometry with it (a reference pixel and its sky position, the scale and
 the rotation; tools/webb/images.csv). For every image this finds the compact sources in the picture, turns
@@ -8,9 +10,14 @@ them into sky positions with that astrometry and compares them with each catalog
 Gaia DR3 (moved to the year Webb observed) and the Hubble Source Catalog, and where those do not settle it
 Pan-STARRS DR2 and 2MASS. The offset is where the differences pile up; `score` says how far that pile stands above
 chance (in standard deviations of the pile's surroundings). From the pairs there it fits the shift, turn and stretch
-that would put the picture right. The findings go to OUT.json; `python tools/webb_check.py keep OUT.json ...`
-picks each image's best measurement and writes it to tools/webb/measured.json, which build_webb_data.py and
-webb_tiles.py use.
+that would put the picture right.
+
+`search` starts from less: it takes only the rough centre and scale as given, and tries every way to lay pairs of the
+picture's brightest sources on pairs of catalogue stars, for any rotation and a scale up to 30 % off.
+
+`keep` picks each image's best measurement for tools/webb/measured.json, which build_webb_data.py and webb_tiles.py
+use. An image needs a catalogue that settles it on its own, or two that agree, or one with a few matches that
+leaves it within SMALL arcseconds of where it was. tools/webb/unsettled.csv lists the ones accepted without.
 
 Needs pyvips (with its bundled libvips), numpy and scipy, and the internet.
 """
@@ -37,10 +44,13 @@ sys.path.insert(0, str(ROOT / 'tools'))
 import rubin_wcs  # noqa: E402
 from webb_tiles import MEASURED_FILE, published_wcs, rows  # noqa: E402
 
+UNSETTLED_FILE = ROOT / 'tools' / 'webb' / 'unsettled.csv'
+
 WORK_SCALE = 0.10    # arcseconds per pixel the sources are looked for at (coarser images are used as they are)
 REACH = 15.0         # arcseconds: the largest offset looked for
 EPOCH = 2024.0       # Webb's images were taken 2022-2026; Gaia's stars are moved to this year
 MIN_SCORE, MIN_PAIRS, MAX_RMS = 15, 8, 0.25  # what a measurement needs to be kept
+SMALL = 0.6          # arcseconds: see `keep` above
 PAIR = 0.45          # arcseconds: how close a pair must be to the common offset
 
 
@@ -300,37 +310,121 @@ def compare_picture(path: Path, w: rubin_wcs.ImageWcs) -> dict:
     return out
 
 
+def search(row: dict, path: Path, stretch: float = 1.3) -> dict:
+    """The picture's place found from its rough centre and scale: findings in the same form as check()."""
+    size = picture_size(path)
+    w = published_wcs(row, size)
+    scale = w.scale * 3600
+    src = sources(path, scale)[:1500]
+    pos = image_plane(rubin_wcs.ImageWcs(w.ra, w.dec, w.x, w.y, w.scale, 0.0), src[:, :2])  # as if north were up
+    radius = math.hypot(*size) / 2 * w.scale * 1.15
+    cra, cdec = rubin_wcs.pixel_to_sky(w, size[0] / 2, size[1] / 2)
+    out = {}
+    for name in ('Gaia DR3', '2MASS', 'Pan-STARRS DR2'):
+        try:
+            known = CATALOGUES[name](cra, cdec, radius)
+        except Exception as err:  # noqa: BLE001
+            out[name] = {'error': str(err)[:160]}
+            continue
+        if len(known) < 8:
+            out[name] = {'known': len(known), 'pairs': 0}
+            continue
+        q = plane(known[:, 0], known[:, 1], w.ra, w.dec)
+        tree = cKDTree(q)
+        few, bright = pos[:60], q[:120]
+        z, c = few[:, 0] + 1j * few[:, 1], bright[:, 0] + 1j * bright[:, 1]
+        apart = np.abs(c[None] - c[:, None])
+        tries = []
+        for i in range(len(z)):
+            for k in range(i + 1, len(z)):
+                d = abs(z[k] - z[i])
+                if d >= 8:
+                    u, v = np.nonzero((apart > d / stretch) & (apart < d * stretch))
+                    tries.append(np.column_stack([np.full(len(u), i), np.full(len(u), k), u, v]))
+        tries = np.concatenate(tries)
+        if len(tries) > 4_000_000:
+            tries = tries[np.random.default_rng(0).choice(len(tries), 4_000_000, replace=False)]
+        i, k, u, v = tries.T
+        m = (c[v] - c[u]) / (z[k] - z[i])
+        shift = c[u] - m * z[i]
+        hits = np.empty(len(m), int)
+        for at in range(0, len(m), 50_000):
+            p = m[at:at + 50_000, None] * z[None] + shift[at:at + 50_000, None]
+            near, _ = tree.query(np.stack([p.real, p.imag], -1).reshape(-1, 2), distance_upper_bound=0.7, workers=-1)
+            hits[at:at + 50_000] = np.isfinite(near).reshape(p.shape).sum(axis=1)
+        found = []
+        for h in np.argsort(-hits)[:400]:
+            M = np.array([m[h].real, m[h].imag, shift[h].real, shift[h].imag])
+            for reach in (1.0, 0.7, PAIR):
+                near, idx = tree.query(apply(M, pos), distance_upper_bound=reach)
+                ok = np.isfinite(near)
+                if ok.sum() < 6:
+                    break
+                M = similarity(pos[ok], q[idx[ok]])
+            found.append((int(ok.sum()), float(np.median(near[ok])) if ok.any() else 9.0, M))
+        n, rms, M = max(found, key=lambda f: (f[0], -f[1]))
+        elsewhere = max((f[0] for f in found if math.dist(f[2][2:], M[2:]) > 3 or math.dist(f[2][:2], M[:2]) > 0.05), default=0)
+        turn = (math.degrees(math.atan2(M[1], M[0])) - w.north_left + 180) % 360 - 180
+        # In place of check()'s score: how far the best way of laying them stands above the next best.
+        out[name] = {'score': round((n - elsewhere) / math.sqrt(max(elsewhere, 1)), 1), 'pairs': n, 'next_best': elsewhere, 'rms': round(rms, 3), 'searched': True,
+                     'east': round(float(M[2]), 3), 'north': round(float(M[3]), 3),
+                     'fit': {'east': round(float(M[2]), 4), 'north': round(float(M[3]), 4), 'turn': round(turn, 4), 'stretch': round(math.hypot(M[0], M[1]), 6)}}
+    return {'image': row['image'], 'size': list(size), 'sha256': hashlib.sha256(path.read_bytes()).hexdigest(), 'catalogues': out}
+
+
+def settle(catalogues: dict) -> tuple[str, dict, bool] | None:
+    """(catalogue, findings, whether the turn and stretch are worth using), or None when nothing settles it."""
+    good = [(n, c) for n, c in catalogues.items() if c.get('score', 0) >= (5 if c.get('searched') else MIN_SCORE)
+            and c.get('pairs', 0) >= (12 if c.get('searched') else MIN_PAIRS) and c['rms'] <= MAX_RMS]
+    if good:  # Gaia when it has the stars (its positions are the best); else the catalogue with the most pairs
+        return *max(good, key=lambda g: (g[0].startswith('Gaia') and g[1]['pairs'] >= 20, g[1]['pairs'])), True
+    fair = [(n, c) for n, c in catalogues.items() if c.get('score', 0) >= 10 and c.get('pairs', 0) >= 3 and c['rms'] <= MAX_RMS]
+    for n, c in sorted(fair, key=lambda g: (g[1]['pairs'] >= 4, g[1]['score']), reverse=True):
+        agree = any(o is not c and math.dist((o['east'], o['north']), (c['east'], c['north'])) < 0.35 for _, o in fair)
+        if agree or (c['pairs'] >= 4 and math.hypot(c['east'], c['north']) < SMALL):
+            return n, c, c['pairs'] >= 6
+    return None
+
+
 def keep(files: list[Path]) -> int:
-    """Writes tools/webb/measured.json from the findings: for each image the catalogue that settles it best. An image
-    no catalogue settles is left out and named, with why."""
+    """Writes tools/webb/measured.json from the findings; later files add to and replace earlier ones."""
     found = {}
     for f in files:
-        found.update(json.loads(f.read_text()))
-    done = {}
+        for image, r in json.loads(f.read_text()).items():
+            entry = found.setdefault(image, {'catalogues': {}})
+            entry.update(size=r['size'], sha256=r['sha256'])
+            entry['catalogues'].update(r['catalogues'])
+    accepted = {r['image']: r['why'] for r in csv.DictReader(UNSETTLED_FILE.open(encoding='utf-8'))}
+    done, open_ = {}, []
     for row in rows():
         r = found.get(row['image'])
         if not r:
-            print(f'{row["image"]}: not checked')
+            open_.append(f'{row["image"]}: not checked')
             continue
-        good = [(n, c) for n, c in r['catalogues'].items() if c.get('score', 0) >= MIN_SCORE and c.get('pairs', 0) >= MIN_PAIRS and c['rms'] <= MAX_RMS]
-        if not good:
-            print(f'{row["image"]}: unsettled: ' + '; '.join(f'{n}: {c.get("error") or (c.get("score"), c.get("pairs"), c.get("known"))}' for n, c in r['catalogues'].items()))
+        entry = {'size': r['size'], 'sha256': r['sha256']}
+        best = settle(r['catalogues'])
+        if best:
+            name, c, whole = best
+            fit = c['fit'] if whole else {'east': c['east'], 'north': c['north'], 'turn': 0.0, 'stretch': 1.0}
+            entry |= {'by': name, 'pairs': c['pairs'], 'scatter': c['rms'], **fit}
+        elif row['image'] in accepted:
+            entry |= {'by': accepted[row['image']], 'pairs': 0, 'scatter': None, 'east': 0.0, 'north': 0.0, 'turn': 0.0, 'stretch': 1.0}
+        else:
+            open_.append(f'{row["image"]}: unsettled: ' + '; '.join(f'{n}: {c.get("error") or (c.get("score"), c.get("pairs"))}' for n, c in r['catalogues'].items()))
             continue
-        # Gaia when it has the stars (its positions are the best); else the catalogue with the most pairs.
-        name, c = max(good, key=lambda g: (g[0].startswith('Gaia') and g[1]['pairs'] >= 20, g[1]['pairs']))
-        fit = c['fit']
-        done[row['image']] = {'size': r['size'], 'sha256': r['sha256'], 'by': name, 'pairs': c['pairs'], 'score': c['score'], 'scatter': c['rms'],
-                              'east': fit['east'], 'north': fit['north'], 'turn': fit['turn'], 'stretch': fit['stretch']}
-    MEASURED_FILE.write_text(json.dumps({
-        'tool': 'tools/webb_check.py', 'measured': time.strftime('%Y-%m-%d'),
-        'images': done}, indent=1).replace('\n   ', ' ').replace('\n  }', ' }') + '\n')
-    print(f'{len(done)} of {len(rows())} images settled')
-    return 0
+        done[row['image']] = entry
+    lines = ',\n'.join(f'  {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}' for k, v in done.items())
+    MEASURED_FILE.write_text(f'{{"tool": "tools/webb_check.py", "measured": "{time.strftime("%Y-%m-%d")}", "images": {{\n{lines}\n}}}}\n', encoding='utf-8')
+    print('\n'.join([*open_, f'{len(done)} of {len(rows())} images settled']))
+    return 1 if open_ else 0
 
 
 def main(argv: list[str]) -> int:
     if argv[1] == 'keep':
         return keep([Path(a) for a in argv[2:]])
+    look = check
+    if argv[1] == 'search':
+        look, argv = search, argv[1:]
     folder, out_file, only = Path(argv[1]), Path(argv[2]), set(argv[3:])
     results = {}
     for row in sorted(rows(), key=lambda r: argv[3:].index(r['image']) if r['image'] in only else 0):
@@ -340,7 +434,7 @@ def main(argv: list[str]) -> int:
         if not path.exists():
             print(f'{row["image"]}: no file', flush=True)
             continue
-        r = check(row, path)
+        r = look(row, path)
         results[row['image']] = r
         print(json.dumps(r), flush=True)
         out_file.write_text(json.dumps(results, indent=1))

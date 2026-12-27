@@ -44,7 +44,7 @@ def rows() -> list[dict]:
 @lru_cache
 def measured() -> dict:
     """image → { size: [w, h] and sha256 of the file measured, by: the catalogue, pairs, scatter, and the correction:
-    east and north (arcseconds), turn (degrees anticlockwise as seen on the sky map, north up), stretch }."""
+    east and north (arcseconds), turn (degrees anticlockwise, north up and east left), stretch }."""
     return json.loads(MEASURED_FILE.read_text(encoding='utf-8'))['images']
 
 

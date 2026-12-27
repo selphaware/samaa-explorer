@@ -6,6 +6,14 @@ from pathlib import Path
 from PIL import Image,ImageDraw
 sys.path.insert(0,'tools')
 import webb_tiles as T
+subprocess.run([sys.executable,'-u','tools/webb_check.py','search','large','f2.json','weic2417a','WR140a','weic2501e','wolf-rayet-apep'])
+subprocess.run([sys.executable,'-u','tools/webb_check.py','large','f3.json','m92a'])
+subprocess.run([sys.executable,'tools/webb_check.py','keep','probe/found.json','f2.json','f3.json'])
+import gzip
+for n,f in (('measured.json','tools/webb/measured.json'),('f2.json','f2.json'),('f3.json','f3.json')):
+    t=base64.b64encode(open(f,'rb').read()).decode()
+    for q in range(0,len(t),30000): print(f'FILE|{n}|{t[q:q+30000]}',flush=True)
+subprocess.run([sys.executable,'tools/build_webb_data.py'],check=True)
 out=Path('/tmp/webb'); out.mkdir(exist_ok=True); M=T.measured(); tot=[0,0]
 for r in T.rows():
     if r['image'] not in M: continue
@@ -37,6 +45,16 @@ with sync_playwright() as pw:
         try: x=p.evaluate(JS,{'n':n,'hips':hips}); pairs.append((n,x)); print(n,x['e'],x['f'],flush=True)
         except Exception as e: print('FAIL',n,str(e)[:200],flush=True)
     b.close()
+cds=json.load(open('tools/jwst/places.json'))
+JS2='''async ({ra,dec,fov,hips})=>{const b64=async b=>{const u=new Uint8Array(await b.arrayBuffer());let o='';for(let i=0;i<u.length;i+=8192)o+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(o)};const g=async(h,f)=>{const q=new URLSearchParams({hips:h,ra,dec,fov,width:600,height:600,projection:'TAN',coordsys:'icrs',format:f});const r=await fetch('https://alasky.cds.unistra.fr/hips-image-services/hips2fits?'+q);return r.ok?b64(await r.blob()):null};return {a:await g('CDS/P/JWST/EPO','png'),c:await g(hips,'jpg'),e:hips,f:{}}}'''
+with sync_playwright() as pw:
+    b=pw.chromium.launch(); p=b.new_page(); p.goto('http://127.0.0.1:8765/index.html')
+    for i in cds['images']:
+        if i['id'].startswith('webb-2070') or i['id'] in ('crab-nebula-m1','webb-30512+4385','l1527-protostar'):
+            try: x=p.evaluate(JS2,dict(ra=i['ra'],dec=i['dec'],fov=i['fov'],hips='CDS/P/PanSTARRS/DR1/color-i-r-g')); pairs.append(('CDS '+i['pictures'][0]['image'],x)); print('CDS',i['id'],bool(x['a']),bool(x['c']))
+            except Exception as e: print('FAIL',i['id'],str(e)[:200])
+    b.close()
+pairs=[q for q in pairs if q[1]['a']]
 S=330
 for k in range(0,len(pairs),12):
     sheet=Image.new('RGB',(S*6+20,(S+14)*4),(60,60,60)); d=ImageDraw.Draw(sheet)

@@ -2045,9 +2045,10 @@ export function createSkyMap(els, callbacks) {
     const lz1 = Math.log(dest.zoom);
     const seeBoth = Math.log(Math.max(1, 1.06 / Math.sin(Math.min(theta, HALF_PI) || 1e-9)));
     const dip = Math.max(0, Math.min(lz0, lz1) - seeBoth);
-    const start = performance.now();
+    let start = 0; // the first frame's own time: performance.now() here can be later than that
     flight = { to: dest, raf: 0 };
     const step = (now) => {
+      start ||= now;
       const t = Math.min(1, (now - start) / duration);
       const k = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
       if (theta <= 1e-9) {
@@ -2064,7 +2065,7 @@ export function createSkyMap(els, callbacks) {
         const a = Math.sin((1 - k) * theta) / sinT;
         const b = Math.sin(k * theta) / sinT;
         let p = { x: a * pa.x + b * pb.x, y: a * pa.y + b * pb.y, z: a * pa.z + b * pb.z };
-        if (target?.shown) {
+        if (target?.placed) {
           p = { x: p.x + (target.x - pb.x) * k, y: p.y + (target.y - pb.y) * k, z: p.z + (target.z - pb.z) * k };
           const m = Math.hypot(p.x, p.y, p.z);
           p = { x: p.x / m, y: p.y / m, z: p.z / m };
@@ -2077,7 +2078,7 @@ export function createSkyMap(els, callbacks) {
       if (t < 1) {
         flight.raf = requestAnimationFrame(step);
       } else {
-        Object.assign(view, dest, target?.shown ? toRaDec(target) : {});
+        Object.assign(view, dest, target?.placed ? toRaDec(target) : {});
         flight = null;
       }
       invalidate();
