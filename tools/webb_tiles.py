@@ -57,13 +57,16 @@ def published_wcs(row: dict, size: tuple[int, int]) -> rubin_wcs.ImageWcs:
                               scale=float(row['scale_arcsec']) / 3600 / k, north_left=float(row['north_left']))
 
 
+def corrected(w: rubin_wcs.ImageWcs, east: float, north: float, turn: float, stretch: float) -> rubin_wcs.ImageWcs:
+    here = rubin_wcs.ImageWcs(ra=w.ra, dec=w.dec, x=0, y=0, scale=1 / 3600, north_left=0)
+    ra, dec = rubin_wcs.pixel_to_sky(here, -east, -north)  # arcseconds east and north of the reference position
+    return rubin_wcs.ImageWcs(ra=ra, dec=dec, x=w.x, y=w.y, scale=w.scale * stretch, north_left=w.north_left + turn)
+
+
 def image_wcs(row: dict) -> rubin_wcs.ImageWcs:
     """The published astrometry with the measured correction."""
     m = measured()[row['image']]
-    w = published_wcs(row, tuple(m['size']))
-    here = rubin_wcs.ImageWcs(ra=w.ra, dec=w.dec, x=0, y=0, scale=1 / 3600, north_left=0)
-    ra, dec = rubin_wcs.pixel_to_sky(here, -m['east'], -m['north'])  # arcseconds east and north of the reference position
-    return rubin_wcs.ImageWcs(ra=ra, dec=dec, x=w.x, y=w.y, scale=w.scale * m['stretch'], north_left=w.north_left + m['turn'])
+    return corrected(published_wcs(row, tuple(m['size'])), m['east'], m['north'], m['turn'], m['stretch'])
 
 
 def cut(row: dict, source: Path, out: Path) -> dict:

@@ -42,7 +42,7 @@ from scipy.spatial import cKDTree
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'tools'))
 import rubin_wcs  # noqa: E402
-from webb_tiles import MEASURED_FILE, published_wcs, rows  # noqa: E402
+from webb_tiles import MEASURED_FILE, corrected, published_wcs, rows  # noqa: E402
 
 UNSETTLED_FILE = ROOT / 'tools' / 'webb' / 'unsettled.csv'
 
@@ -311,7 +311,8 @@ def compare_picture(path: Path, w: rubin_wcs.ImageWcs) -> dict:
 
 
 def search(row: dict, path: Path, stretch: float = 1.3) -> dict:
-    """The picture's place found from its rough centre and scale: findings in the same form as check()."""
+    """The picture's place found from its rough centre and scale alone, then checked the way check() does, with the
+    findings in the same form (relative to the published astrometry)."""
     size = picture_size(path)
     w = published_wcs(row, size)
     scale = w.scale * 3600
@@ -319,15 +320,14 @@ def search(row: dict, path: Path, stretch: float = 1.3) -> dict:
     pos = image_plane(rubin_wcs.ImageWcs(w.ra, w.dec, w.x, w.y, w.scale, 0.0), src[:, :2])  # as if north were up
     radius = math.hypot(*size) / 2 * w.scale * 1.15
     cra, cdec = rubin_wcs.pixel_to_sky(w, size[0] / 2, size[1] / 2)
-    out = {}
+    best = None
     for name in ('Gaia DR3', '2MASS', 'Pan-STARRS DR2'):
         try:
             known = CATALOGUES[name](cra, cdec, radius)
         except Exception as err:  # noqa: BLE001
-            out[name] = {'error': str(err)[:160]}
+            print(f'  {row["image"]}, {name}: {err}')
             continue
         if len(known) < 8:
-            out[name] = {'known': len(known), 'pairs': 0}
             continue
         q = plane(known[:, 0], known[:, 1], w.ra, w.dec)
         tree = cKDTree(q)
@@ -364,18 +364,27 @@ def search(row: dict, path: Path, stretch: float = 1.3) -> dict:
             found.append((int(ok.sum()), float(np.median(near[ok])) if ok.any() else 9.0, M))
         n, rms, M = max(found, key=lambda f: (f[0], -f[1]))
         elsewhere = max((f[0] for f in found if math.dist(f[2][2:], M[2:]) > 3 or math.dist(f[2][:2], M[:2]) > 0.05), default=0)
-        turn = (math.degrees(math.atan2(M[1], M[0])) - w.north_left + 180) % 360 - 180
-        # In place of check()'s score: how far the best way of laying them stands above the next best.
-        out[name] = {'score': round((n - elsewhere) / math.sqrt(max(elsewhere, 1)), 1), 'pairs': n, 'next_best': elsewhere, 'rms': round(rms, 3), 'searched': True,
-                     'east': round(float(M[2]), 3), 'north': round(float(M[3]), 3),
-                     'fit': {'east': round(float(M[2]), 4), 'north': round(float(M[3]), 4), 'turn': round(turn, 4), 'stretch': round(math.hypot(M[0], M[1]), 6)}}
-    return {'image': row['image'], 'size': list(size), 'sha256': hashlib.sha256(path.read_bytes()).hexdigest(), 'catalogues': out}
+        print(f'  {row["image"]}, {name}: {n} stars fit at best, {elsewhere} the next best way', flush=True)
+        if best is None or n / max(elsewhere, 1) > best[0]:
+            best = (n / max(elsewhere, 1), M)
+    found_file = {'image': row['image'], 'size': list(size), 'sha256': hashlib.sha256(path.read_bytes()).hexdigest(), 'catalogues': {}}
+    if best is None:
+        return found_file
+    c, si, east, north = best[1]
+    turn, grow = math.degrees(math.atan2(si, c)) - w.north_left, math.hypot(c, si)
+    for name, r in compare_picture(path, corrected(w, east, north, turn, grow)).items():
+        if 'fit' in r:  # put the two corrections together
+            fit = r['fit']
+            r['fit'] = {'east': round(east + fit['east'], 4), 'north': round(north + fit['north'], 4),
+                        'turn': round((turn + fit['turn'] + 180) % 360 - 180, 4), 'stretch': round(grow * fit['stretch'], 6)}
+            r['east'], r['north'] = round(east + r['east'], 3), round(north + r['north'], 3)
+        found_file['catalogues'][name] = r
+    return found_file
 
 
 def settle(catalogues: dict) -> tuple[str, dict, bool] | None:
     """(catalogue, findings, whether the turn and stretch are worth using), or None when nothing settles it."""
-    good = [(n, c) for n, c in catalogues.items() if c.get('score', 0) >= (5 if c.get('searched') else MIN_SCORE)
-            and c.get('pairs', 0) >= (12 if c.get('searched') else MIN_PAIRS) and c['rms'] <= MAX_RMS]
+    good = [(n, c) for n, c in catalogues.items() if c.get('score', 0) >= MIN_SCORE and c.get('pairs', 0) >= MIN_PAIRS and c['rms'] <= MAX_RMS]
     if good:  # Gaia when it has the stars (its positions are the best); else the catalogue with the most pairs
         return *max(good, key=lambda g: (g[0].startswith('Gaia') and g[1]['pairs'] >= 20, g[1]['pairs'])), True
     fair = [(n, c) for n, c in catalogues.items() if c.get('score', 0) >= 10 and c.get('pairs', 0) >= 3 and c['rms'] <= MAX_RMS]
