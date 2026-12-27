@@ -13,16 +13,9 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - id: cache
-        uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v4
         with:
           path: large
           key: webb-large-v2
       - run: python -m pip install --quiet "pyvips[binary]==3.2.0" pyvips-binary==8.18.8 numpy==2.5.5 scipy==1.18.1 pillow
-      - run: python -u probe/rubin.py
-      - if: false
-        uses: actions/cache/save@v4
-        with:
-          path: large
-          key: webb-large-v2
-      - run: "true"
+      - run: python -u probe/run.py

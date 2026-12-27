@@ -23,7 +23,9 @@ The placement check: nine spots over each image (a 3 x 3 grid reaching to 10 % f
 stars are found in the full-resolution tiles, turned into sky positions with the image's published
 astrometry (tools/rubin_wcs.py, the same arithmetic as the page) and paired with Gaia DR3 stars. The
 offset is the median over the pairs. A spot with at least MIN_PAIRS pairs must be within MAX_OFFSET
-arcseconds, and at least MIN_SPOTS spots must have that many pairs.
+arcseconds, and at least MIN_SPOTS spots must have that many pairs. A small image far from the Milky Way has too
+few Gaia stars for that; it is compared over its whole area instead, the way tools/webb_check.py checks the Webb
+images.
 """
 from __future__ import annotations
 
@@ -292,6 +294,21 @@ def check_placement(row: dict, out: Path, catalogue_file: Path | None) -> dict:
             'suggested_reference': suggestion}
 
 
+def check_whole(row: dict, source: Path) -> dict:
+    """The placement check for an image whose spots hold too few Gaia stars: all of it at once."""
+    from webb_check import MAX_RMS, MIN_SCORE, compare_picture
+    results = compare_picture(source, wcs_of(row))
+    settled = {name: r for name, r in results.items()
+               if r.get('score', 0) >= MIN_SCORE and r.get('pairs', 0) >= MIN_PAIRS and r['rms'] <= MAX_RMS}
+    for name, r in results.items():
+        print(f'  whole image against {name}: ' + (f'{r["pairs"]} pairs, offset {r["east"]:+.2f}" E {r["north"]:+.2f}" N, score {r["score"]}'
+                                                   if 'score' in r and r['pairs'] else str(r)), flush=True)
+    worst = max((math.hypot(r['east'], r['north']) for r in settled.values()), default=None)
+    passed = worst is not None and worst <= MAX_OFFSET
+    print(f'  placement {"PASSED" if passed else "FAILED"} over the whole image', flush=True)
+    return {'passed': passed, 'spots': [], 'whole': results, 'largest_offset_arcsec': worst, 'suggested_reference': None}
+
+
 # ---- commands ----
 
 def parse_pairs(args: list[str], flag: str) -> dict[str, Path]:
@@ -328,9 +345,11 @@ def cmd_cut(args: list[str]) -> int:
             source = downloaded
         shutil.rmtree(out / f'{row["tiles"]}_files', ignore_errors=True)
         info = cut(row, source, out)
+        info['placement'] = check_placement(row, out, catalogues.get(row['id']))
+        if sum(s['pairs'] >= MIN_PAIRS for s in info['placement']['spots']) == 0 and row['id'] not in catalogues:
+            info['placement'] = check_whole(row, Path(source))
         if downloaded:
             downloaded.unlink()  # the runner's disk holds one source at a time
-        info['placement'] = check_placement(row, out, catalogues.get(row['id']))
         info['image'], info['tiles_folder'] = row['image'], row['tiles']
         report[row['id']] = info
         report_file.write_text(json.dumps(report, indent=1))

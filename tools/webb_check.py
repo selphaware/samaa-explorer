@@ -8,8 +8,9 @@ them into sky positions with that astrometry and compares them with each catalog
 Gaia DR3 (moved to the year Webb observed) and the Hubble Source Catalog, and where those do not settle it
 Pan-STARRS DR2 and 2MASS. The offset is where the differences pile up; `score` says how far that pile stands above
 chance (in standard deviations of the pile's surroundings). From the pairs there it fits the shift, turn and stretch
-that would put the picture right. Nothing is changed here: build_webb_data.py reads the measurements kept in
-tools/webb/measured.json.
+that would put the picture right. The findings go to OUT.json; `python tools/webb_check.py keep OUT.json ...`
+picks each image's best measurement and writes it to tools/webb/measured.json, which build_webb_data.py and
+webb_tiles.py use.
 
 Needs pyvips (with its bundled libvips), numpy and scipy, and the internet.
 """
@@ -24,6 +25,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -33,25 +35,13 @@ from scipy.spatial import cKDTree
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'tools'))
 import rubin_wcs  # noqa: E402
+from webb_tiles import MEASURED_FILE, published_wcs, rows  # noqa: E402
 
-IMAGES_FILE = ROOT / 'tools' / 'webb' / 'images.csv'
 WORK_SCALE = 0.10    # arcseconds per pixel the sources are looked for at (coarser images are used as they are)
 REACH = 15.0         # arcseconds: the largest offset looked for
 EPOCH = 2024.0       # Webb's images were taken 2022-2026; Gaia's stars are moved to this year
+MIN_SCORE, MIN_PAIRS, MAX_RMS = 15, 8, 0.25  # what a measurement needs to be kept
 PAIR = 0.45          # arcseconds: how close a pair must be to the common offset
-
-
-def rows() -> list[dict]:
-    return list(csv.DictReader(IMAGES_FILE.open(encoding='utf-8')))
-
-
-def published_wcs(row: dict, size: tuple[int, int] | None = None) -> rubin_wcs.ImageWcs:
-    """The astrometry ESA/Webb publishes, for a copy `size` pixels large (the size it is given for, if None)."""
-    k = size[0] / int(row['width']) if size else 1.0
-    if size and abs(size[1] - k * int(row['height'])) > 1.5:
-        raise SystemExit(f'{row["image"]}: the file is {size[0]} x {size[1]} px, not the shape of {row["width"]} x {row["height"]}')
-    return rubin_wcs.ImageWcs(ra=float(row['ra']), dec=float(row['dec']), x=float(row['x']) * k, y=float(row['y']) * k,
-                              scale=float(row['scale_arcsec']) / 3600 / k, north_left=float(row['north_left']))
 
 
 # ---- the picture ----
@@ -100,9 +90,9 @@ def sources(path: Path, scale_arcsec: float) -> np.ndarray:
 
 # ---- catalogues: each answers rows of (ra, dec, brightness order: smaller is brighter) ----
 
-def fetch(url: str, data: dict | None = None, timeout: int = 120) -> str:
+def fetch(url: str, data: dict | None = None, timeout: int = 60) -> str:
     body = urllib.parse.urlencode(data).encode() if data else None
-    for attempt in range(4):
+    for attempt in range(3):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, data=body, headers={'User-Agent': 'samaa.selpha.com position check'}), timeout=timeout) as r:
                 return r.read().decode('utf-8', 'replace')
@@ -110,7 +100,7 @@ def fetch(url: str, data: dict | None = None, timeout: int = 120) -> str:
             last = err
             if getattr(err, 'code', 0) in (400, 404):
                 break
-            time.sleep(8 * (attempt + 1))
+            time.sleep(10 * (attempt + 1))
     raise RuntimeError(str(last))
 
 
@@ -129,11 +119,14 @@ def numbers(lines: list[list[str]], n: int) -> np.ndarray:
     return np.array(out, float).reshape(-1, n)
 
 
+def gaia_archive(query: str, columns: int) -> np.ndarray:
+    return numbers(table(fetch('https://gea.esac.esa.int/tap-server/tap/sync',
+                               {'REQUEST': 'doQuery', 'LANG': 'ADQL', 'FORMAT': 'csv', 'QUERY': query})), columns)
+
+
 def gaia(ra, dec, radius):
-    q = (f"SELECT TOP 40000 ra, dec, phot_g_mean_mag, pmra, pmdec FROM gaiadr3.gaia_source WHERE "
-         f"1=CONTAINS(POINT('ICRS',ra,dec),CIRCLE('ICRS',{ra:.6f},{dec:.6f},{radius:.5f})) ORDER BY phot_g_mean_mag")
-    t = numbers(table(fetch('https://gea.esac.esa.int/tap-server/tap/sync',
-                            {'REQUEST': 'doQuery', 'LANG': 'ADQL', 'FORMAT': 'csv', 'QUERY': q})), 5)
+    t = gaia_archive(f"SELECT TOP 40000 ra, dec, phot_g_mean_mag, pmra, pmdec FROM gaiadr3.gaia_source WHERE "
+                     f"1=CONTAINS(POINT('ICRS',ra,dec),CIRCLE('ICRS',{ra:.6f},{dec:.6f},{radius:.5f})) ORDER BY phot_g_mean_mag", 5)
     if not len(t):
         return t[:, :3]
     pm = np.nan_to_num(t[:, 3:5])
@@ -143,8 +136,9 @@ def gaia(ra, dec, radius):
 
 
 def twomass(ra, dec, radius):
-    q = (f"SELECT ra, dec, k_m FROM fp_psc WHERE CONTAINS(POINT('ICRS',ra,dec),CIRCLE('ICRS',{ra:.6f},{dec:.6f},{radius:.5f}))=1 ORDER BY k_m")
-    return numbers(table(fetch('https://irsa.ipac.caltech.edu/TAP/sync', {'QUERY': q, 'FORMAT': 'csv'})), 3)
+    """2MASS, from the copy in the Gaia archive (IRSA's own answers can take ten minutes)."""
+    return gaia_archive(f"SELECT TOP 40000 ra, dec, ks_m FROM gaiadr1.tmass_original_valid WHERE "
+                        f"1=CONTAINS(POINT('ICRS',ra,dec),CIRCLE('ICRS',{ra:.6f},{dec:.6f},{radius:.5f})) ORDER BY ks_m", 3)
 
 
 def panstarrs(ra, dec, radius):
@@ -168,6 +162,7 @@ def hubble(ra, dec, radius):
 
 
 CATALOGUES = {'Gaia DR3': gaia, 'Hubble Source Catalog': hubble, 'Pan-STARRS DR2': panstarrs, '2MASS': twomass}
+failures = Counter()  # in a row, by catalogue
 ENOUGH = 20  # a score this high settles it: the later (slower) catalogues are not asked
 
 
@@ -267,11 +262,15 @@ def spread(a: np.ndarray) -> float:
 
 def check(row: dict, path: Path) -> dict:
     size = picture_size(path)
-    w = published_wcs(row, size)
+    return {'image': row['image'], 'size': list(size), 'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
+            'catalogues': compare_picture(path, published_wcs(row, size))}
+
+
+def compare_picture(path: Path, w: rubin_wcs.ImageWcs) -> dict:
+    """What each catalogue says about a picture whose astrometry is supposed to be w: catalogue → its findings."""
+    W, H = picture_size(path)
     src = sources(path, w.scale * 3600)
-    out = {'image': row['image'], 'size': list(size), 'sha256': hashlib.sha256(path.read_bytes()).hexdigest(), 'sources': len(src), 'catalogues': {}}
     pos = image_plane(w, src[:, :2])
-    W, H = size
     cra, cdec = rubin_wcs.pixel_to_sky(w, W / 2, H / 2)
     radius = math.hypot(W, H) / 2 * w.scale + (REACH + 2) / 3600
     t = math.radians(w.north_left)
@@ -283,24 +282,58 @@ def check(row: dict, path: Path) -> dict:
         x, y, m = w.x + u / s, w.y - v / s, margin / s
         return (x > -m) & (y > -m) & (x < W + m) & (y < H + m)
 
+    out = {}
     for name, ask in CATALOGUES.items():
-        if name in ('Pan-STARRS DR2', '2MASS') and any(c.get('score', 0) >= ENOUGH and c['pairs'] >= 8 for c in out['catalogues'].values()):
+        if failures[name] >= 3:
+            out[name] = {'error': 'not asked: it failed three times running'}
+            continue
+        if name in ('Pan-STARRS DR2', '2MASS') and any(c.get('score', 0) >= ENOUGH and c['pairs'] >= 8 for c in out.values()):
             continue
         try:
-            t_ = time.time()
             known = ask(cra, cdec, radius)
+            failures[name] = 0
             res = compare(pos, plane(known[:, 0], known[:, 1], w.ra, w.dec), box) if len(known) else None
-            out['catalogues'][name] = res or {'known': int(len(known)), 'pairs': 0}
-            out['catalogues'][name]['seconds'] = round(time.time() - t_, 1)
+            out[name] = res or {'known': int(len(known)), 'pairs': 0}
         except Exception as err:  # noqa: BLE001
-            out['catalogues'][name] = {'error': str(err)[:160]}
+            failures[name] += 1
+            out[name] = {'error': str(err)[:160]}
     return out
 
 
+def keep(files: list[Path]) -> int:
+    """Writes tools/webb/measured.json from the findings: for each image the catalogue that settles it best. An image
+    no catalogue settles is left out and named, with why."""
+    found = {}
+    for f in files:
+        found.update(json.loads(f.read_text()))
+    done = {}
+    for row in rows():
+        r = found.get(row['image'])
+        if not r:
+            print(f'{row["image"]}: not checked')
+            continue
+        good = [(n, c) for n, c in r['catalogues'].items() if c.get('score', 0) >= MIN_SCORE and c.get('pairs', 0) >= MIN_PAIRS and c['rms'] <= MAX_RMS]
+        if not good:
+            print(f'{row["image"]}: unsettled: ' + '; '.join(f'{n}: {c.get("error") or (c.get("score"), c.get("pairs"), c.get("known"))}' for n, c in r['catalogues'].items()))
+            continue
+        # Gaia when it has the stars (its positions are the best); else the catalogue with the most pairs.
+        name, c = max(good, key=lambda g: (g[0].startswith('Gaia') and g[1]['pairs'] >= 20, g[1]['pairs']))
+        fit = c['fit']
+        done[row['image']] = {'size': r['size'], 'sha256': r['sha256'], 'by': name, 'pairs': c['pairs'], 'score': c['score'], 'scatter': c['rms'],
+                              'east': fit['east'], 'north': fit['north'], 'turn': fit['turn'], 'stretch': fit['stretch']}
+    MEASURED_FILE.write_text(json.dumps({
+        'tool': 'tools/webb_check.py', 'measured': time.strftime('%Y-%m-%d'),
+        'images': done}, indent=1).replace('\n   ', ' ').replace('\n  }', ' }') + '\n')
+    print(f'{len(done)} of {len(rows())} images settled')
+    return 0
+
+
 def main(argv: list[str]) -> int:
+    if argv[1] == 'keep':
+        return keep([Path(a) for a in argv[2:]])
     folder, out_file, only = Path(argv[1]), Path(argv[2]), set(argv[3:])
     results = {}
-    for row in rows():
+    for row in sorted(rows(), key=lambda r: argv[3:].index(r['image']) if r['image'] in only else 0):
         if only and row['image'] not in only:
             continue
         path = folder / f'{row["image"]}.jpg'
