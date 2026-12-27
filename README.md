@@ -117,13 +117,13 @@ ESA/Webb page.
 
 The 221 pictures come from two places:
 
-- **The CDS HiPS `CDS/P/JWST/EPO`** (99 pictures), a snapshot of ESA/Webb's images of April 2025, cut by
+- **The CDS HiPS `CDS/P/JWST/EPO`** (90 pictures), a snapshot of ESA/Webb's images of April 2025, cut by
   hips2fits. CDS built it from 190 images, and on 45 spots it stacked several of them at slightly different
   angles, keeping only the pixels of the one it drew last. The page therefore asks for one picture at a time, one
   that nothing different is drawn over, in a frame turned square with `rotation_angle`, and clears everything
   outside its corners. The cutout is a PNG (some images carry transparency that the JPEG output flattens onto
   white). If one comes back with no picture in it, the page shows the survey image and says so.
-- **This site's own tiles** (122 pictures): the images released since, and the views that HiPS hides under
+- **This site's own tiles** (131 pictures): the images released since, and the views that HiPS hides under
   another. The site keeps its own copy of ESA/Webb's full-size JPEG (CC BY 4.0), cut into 512 px tiles at every
   zoom level under `tiles/webb/` in the site bucket, and the page reprojects the ones it needs (`app/js/tiles.js`),
   as it does for Rubin's.
