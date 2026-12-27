@@ -23,6 +23,7 @@ JS='''async ([kind,id,n])=>{const w=await import('/js/webb.js'),t=await import('
  const area=(()=>{const P=p.corners.map(([a,e])=>w.toPixel(a,e,f,900,900));let z=0;P.forEach(([x,y],i)=>{const [u,v]=P[(i+1)%4];z+=x*v-u*y});return Math.abs(z/2)/810000})();
  const o=await k.convertToBlob({type:'image/jpeg',quality:.7}); const u=new Uint8Array(await o.arrayBuffer()); let r='';for(const x of u) r+=String.fromCharCode(x);
  return {share:m.share,area,mean:cnt?sum/cnt:0,sd:cnt?Math.sqrt(sq/cnt-(sum/cnt)**2):0,instead,thumb:btoa(r)}}'''
+a=urllib.request.urlopen('https://samaa.selpha.com/data/sky/jwst.json?final',timeout=30).read(); print('LIVE LIST SAME AS MAIN',a==open('app/data/sky/jwst.json','rb').read(),flush=True)
 bad=[]; thumbs=[]; via=0
 with sync_playwright() as pw:
     b=pw.chromium.launch(); p=b.new_page(); p.goto('http://localhost:8765/index.html'); p.wait_for_timeout(1500)
@@ -49,7 +50,7 @@ with sync_playwright() as pw:
             p.wait_for_timeout(300)
             print('EXPLORE',name,label,'|',' / '.join(p.inner_text('#image-caption').split('\n')[:2])[:120],'| pictures',p.locator('#picture-select option').count() if p.is_visible('#picture-choice') else 1,'| alert',p.inner_text('#image-error')[:80].replace('\n',' ') or 'none','| table',p.inner_text('#table-error')[:70].replace('\n',' '),flush=True)
         print('PAGE ERRORS',name,errs[:5],flush=True); p.close()
-    L=['Sagittarius A*','Sagittarius B2','Andromeda','Eagle Nebula','Bullet','Centaurus A','M92','Whirlpool','Carina','COSMOS','Cigar','Orion Nebula','M61']
+    L=['Crab Nebula','Eagle Nebula']
     c=b.new_context(viewport={'width':1600,'height':1000},locale='en-GB'); sweep(c,'wide',L); c.close()
     c=b.new_context(viewport={'width':390,'height':844},device_scale_factor=2,is_mobile=True,has_touch=True,locale='en-GB'); sweep(c,'phone',L[:6]); c.close(); b.close()
 S=150
