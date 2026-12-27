@@ -1,2 +1,2 @@
 import subprocess
-subprocess.run(['python','-u','probe/hard.py'])
+subprocess.run(['python','-u','probe/hard2.py'])
