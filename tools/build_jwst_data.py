@@ -1,4 +1,5 @@
-"""Build app/data/sky/jwst.json: the Webb images in the CDS "JWST Outreach images" HiPS.
+"""Build tools/jwst/places.json: the Webb images in the CDS "JWST Outreach images" HiPS. tools/build_webb_data.py
+adds the images this site has tiles of and writes the list the page reads (app/data/sky/jwst.json).
 
     python tools/build_jwst_data.py <d3-celestial data folder>
 
@@ -46,7 +47,7 @@ NO_DATA_FILE = ROOT / 'tools' / 'jwst' / 'no_data.csv'
 FOOTPRINTS_FILE = ROOT / 'tools' / 'jwst' / 'footprints.csv'
 STACKING_FILE = ROOT / 'tools' / 'jwst' / 'stacking.csv'
 PRESETS_FILE = ROOT / 'app' / 'data' / 'presets.json'
-OUT_FILE = ROOT / 'app' / 'data' / 'sky' / 'jwst.json'
+OUT_FILE = ROOT / 'tools' / 'jwst' / 'places.json'
 
 ORDER = 12
 NSIDE = 2 ** ORDER
