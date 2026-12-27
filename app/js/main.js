@@ -56,6 +56,8 @@ const ui = {
   sourceRubin: $('#source-rubin'),
   sourceSurvey: $('#source-survey'),
   sourcePhoto: $('#source-photo'),
+  pictureChoice: $('#picture-choice'),
+  picture: $('#picture-select'),
   skyTime: $('#sky-time'),
   viewMap: $('#view-map'),
   viewImage: $('#view-image'),
@@ -170,6 +172,7 @@ ui.sourceWebb.addEventListener('click', () => showSource('webb'));
 ui.sourceRubin.addEventListener('click', () => showSource('rubin'));
 ui.sourceSurvey.addEventListener('click', () => showSource('survey'));
 ui.sourcePhoto.addEventListener('click', () => showSource('photo'));
+ui.picture.addEventListener('change', () => pickPicture(shown.active, ui.picture.value));
 ui.marksToggle.addEventListener('click', () => {
   const show = ui.imagePanel.dataset.marks === 'off';
   setMarks(show);
@@ -375,12 +378,17 @@ function syncWebb(values = formValues()) {
   }
   const [first] = found;
   const top = first.found[0].image;
-  const what = (x) => (x.found.length > 1 ? `${x.found.length} ${x.t.name} images` : `a ${x.t.name} image`);
+  const count = (x) => x.found.reduce((n, f) => n + f.image.pictures.length, 0);
+  const what = (x) => (count(x) > 1 ? `${count(x)} ${x.t.name} images` : `a ${x.t.name} image`);
+  const n = count(first);
+  const others = ' You can switch between them above the picture.';
   let text;
   if (found.length > 1) {
-    text = `${capitalise(found.map(what).join(' and '))} lie in this field. Explore shows the ${first.t.name} image first.`;
+    text = `${capitalise(found.map(what).join(' and '))} lie in this field. Explore shows the ${first.t.name} image first.${n > 1 ? others : ''}`;
   } else if (first.found.length > 1) {
-    text = `${first.found.length} ${first.t.name} images lie in this field. Explore shows ${top.named ? top.name : 'the largest'} first.`;
+    text = `${n} ${first.t.name} images lie in this field. Explore shows ${top.named ? top.name : 'the nearest'} first.${others}`;
+  } else if (n > 1) {
+    text = `${n} ${first.t.name} images${top.named ? ` of ${top.name}` : ''} lie in this field.${others}`;
   } else {
     text = `A ${first.t.name} image lies in this field${top.named ? `: ${top.name}` : ''}. Explore shows it first.`;
   }
@@ -834,10 +842,9 @@ function findImages(view, shape) {
   const across = { ...view, fov: widened(view.fov, shape) };
   const sources = { survey: { kind: 'survey', status: 'loading', view: across, size: surveySize(shape) } };
   const found = telescopeImages(view);
-  for (const { t, found: [{ image }] } of found) {
-    const picture = choosePicture(image, view);
-    const frame = { ...view, ...pictureFrame(picture, view, shape) };
-    sources[t.kind] = { kind: t.kind, telescope: t, status: 'loading', image, picture, view: frame, size: telescopeSize(shape) };
+  for (const x of found) {
+    const { image } = x.found[0];
+    sources[x.t.kind] = pictureSource(view, shape, x, { image, picture: choosePicture(image, view) });
   }
   // A photograph of the object itself, if the field is framed on one that has been photographed.
   const about = view.body ? objects.pictureOf(view.body) : null;
@@ -848,6 +855,34 @@ function findImages(view, shape) {
   const active = sources.photo ? 'photo' : found.length && !passing ? found[0].t.kind : 'survey';
   const note = about && !about.photo ? skyBehind(view.body, about) : '';
   return { view, shape, layout, sources, active, notice: '', note };
+}
+
+// One telescope's picture in a field. `choices` are all it has there ({ image, picture }), the best place first;
+// `best` is the one to show unless the viewer picked another (view.picked), which is then shown whole.
+function pictureSource(view, shape, { t, found }, best) {
+  const choices = found.flatMap(({ image }) => image.pictures.map((picture) => ({ image, picture })));
+  const picked = choices.find((c) => c.picture.image === view.picked?.[t.kind]);
+  const { image, picture } = picked ?? best;
+  const frame = { ...view, ...pictureFrame(picture, picked ? { ...view, fov: Infinity } : view, shape) };
+  return { kind: t.kind, telescope: t, status: 'loading', image, picture, choices, found, view: frame, size: telescopeSize(shape) };
+}
+
+// Another of the telescope's pictures in this field, chosen in the menu above the picture. Pictures already
+// fetched are kept until the next Explore.
+function pickPicture(kind, id) {
+  const state = shown;
+  const now = state?.sources[kind];
+  if (!now?.choices || now.picture.image === id) return;
+  state.view.picked = { ...state.view.picked, [kind]: id };
+  picturesByShape = []; // these hold the picture shown until now, cut to other shapes
+  state.fetched ??= new Map();
+  if (now.status === 'ok') state.fetched.set(now.picture.image, now);
+  const source = state.fetched.get(id)
+    ?? pictureSource(state.view, state.shape, { t: now.telescope, found: now.found }, now.choices[0]);
+  state.sources[kind] = source;
+  state.notice = '';
+  if (source.status !== 'ok') loadPictureImage(state, kind);
+  showSource(kind);
 }
 
 async function loadImages(state) {
@@ -891,8 +926,8 @@ async function loadPictureImage(state, kind) {
   const t = source.telescope;
   try {
     // Images CDS has no HiPS of are drawn from this site's own tiles; the rest are cut by hips2fits.
-    const { blob, instead } = source.image.tiles
-      ? { blob: await drawFromTiles(source.image.tiles, source.view, source.size), instead: '' }
+    const { blob, instead } = source.picture.tiles
+      ? { blob: await drawFromTiles(source.picture.tiles, source.view, source.size), instead: '' }
       : await fetchPicture(t, source.view, source.size);
     source.instead = instead;
     const result = blob ? await maskPicture(blob, source.picture, source.view) : { share: 0 };
@@ -904,8 +939,9 @@ async function loadPictureImage(state, kind) {
     }
   } catch (err) {
     source.status = 'error';
-    source.error = source.image.tiles ? `${t.name} image error: ${err.message}` : pictureFailure(err, `the ${t.name} picture`);
+    source.error = source.picture.tiles ? `${t.name} image error: ${err.message}` : pictureFailure(err, `the ${t.name} picture`);
   }
+  if (state.sources[kind] !== source) return; // the viewer has picked another since
   // A state still loading in the background (see reshapePictures) only takes note of what to show.
   const show = (k) => {
     if (shown === state) showSource(k);
@@ -914,7 +950,7 @@ async function loadPictureImage(state, kind) {
   if (source.status === 'empty') {
     delete state.sources[kind];
     const what = source.image.named ? source.image.name : `a ${t.name} image`;
-    state.note = source.image.tiles
+    state.note = source.picture.tiles
       ? `No ${t.name} picture here: ${what} only touches the edge of this field.`
       : `No ${t.name} picture here: the CDS coverage map lists ${what} in this field, but hips2fits returned no picture for it.`;
     if (state.active === kind) show('survey');
@@ -1002,6 +1038,35 @@ function renderSourceSwitch(state) {
     button.setAttribute('aria-pressed', String(state.active === kind));
   }
   ui.sourceSurvey.setAttribute('aria-pressed', String(state.active === 'survey'));
+  renderPictureChoice(state.sources[state.active]);
+}
+
+// The menu of the telescope's pictures in this field, by place when they show more than one. It appears
+// when there is a choice.
+function renderPictureChoice(source) {
+  const choices = source?.choices ?? [];
+  ui.pictureChoice.hidden = choices.length < 2;
+  if (choices.length < 2 || ui.picture.dataset.of === choices.map((c) => c.picture.image).join()) {
+    if (source?.picture) ui.picture.value = source.picture.image;
+    return;
+  }
+  ui.picture.dataset.of = choices.map((c) => c.picture.image).join();
+  const several = source.found.length > 1;
+  ui.picture.replaceChildren(...source.found.flatMap(({ image }) => {
+    const options = image.pictures.map((p) => new Option([p.label, monthOf(p.published)].filter(Boolean).join(', ') || p.image, p.image));
+    if (!several) return options;
+    const group = document.createElement('optgroup');
+    group.label = image.name;
+    group.append(...options);
+    return group;
+  }));
+  ui.picture.value = source.picture.image;
+}
+
+// '2026-08' → 'August 2026'
+function monthOf(published) {
+  const [year, month] = published.split('-').map(Number);
+  return month ? new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : '';
 }
 
 function displayImage(src, alt) {
@@ -1066,9 +1131,9 @@ function altText({ ra, dec, fov, survey, target }) {
   return `${survey.label} survey image: ${where} RA ${deg(ra, 4)}°, Dec ${signedDeg(dec, 4)}°, ${fov}° field of view`;
 }
 
-function pictureAltText({ telescope, image, view }) {
+function pictureAltText({ telescope, image, picture, view }) {
   const what = image.named ? image.name : 'an unnamed field';
-  return `${telescope.fullName} image of ${what}, centred on RA ${deg(view.ra, 4)}°, Dec ${signedDeg(view.dec, 4)}°, `
+  return `${telescope.fullName} image of ${what}${picture.label ? ` (${picture.label})` : ''}, centred on RA ${deg(view.ra, 4)}°, Dec ${signedDeg(view.dec, 4)}°, `
     + `${view.fov}° field of view`;
 }
 
@@ -1112,12 +1177,15 @@ function extent(across, { width, height }, up = widened(across, height / width))
 
 function renderPictureCaption({ telescope, image, picture, view, size, instead }, scale) {
   const { ra, dec, fov, target, rotation = 0 } = view;
-  // Where the pixels come from: the CDS HiPS (cut by hips2fits), or this site's own tiles of NOIRLab's image.
-  const sourceLine = line('caption-survey', image.tiles
-    ? `${telescope.name} · this site's copy of NOIRLab's ${image.tiles.source}, reprojected in your browser `
-    : `${telescope.hipsLabel ?? telescope.label} `);
+  // What tells this picture from the others here: ESA/Webb's title, the instruments, when it was released.
+  const about = [picture.label, picture.published && `released ${monthOf(picture.published)}`].filter(Boolean).join(', ');
+  const titleLine = picture.title ? line('caption-view', `“${picture.title}”${about ? ` · ${about}` : ''}`) : null;
+  // Where the pixels come from: the CDS HiPS (cut by hips2fits), or this site's own tiles of the image.
+  const sourceLine = line('caption-survey', picture.tiles
+    ? `${telescope.name} · this site's copy of ${telescope.pageName}'s ${picture.tiles.source}, reprojected in your browser `
+    : `${telescope.hipsLabel} `);
   const sourceId = document.createElement('code');
-  sourceId.textContent = image.tiles ? image.tiles.path : telescope.hips;
+  sourceId.textContent = picture.tiles ? picture.tiles.path : telescope.hips;
   sourceLine.append(sourceId);
   // The preset whose field the image lies in, when the field is a preset's (a Custom field is the image's own).
   const fieldLine = target ? line('caption-field', `In the field of ${target.label} · `) : null;
@@ -1129,12 +1197,13 @@ function renderPictureCaption({ telescope, image, picture, view, size, instead }
   }
   ui.caption.replaceChildren(...[
     line('caption-target', image.name),
+    titleLine,
     fieldLine,
     sourceLine,
     line('caption-coords',
       `Centre RA ${deg(ra, 6)}°, Dec ${signedDeg(dec, 6)}° (ICRS) · ${extent(fov, size)}`),
     line('caption-orient', orientation(rotation, scale)),
-    pictureCreditLine(telescope, picture, image, instead),
+    pictureCreditLine(telescope, picture, instead),
   ].filter(Boolean));
 }
 
@@ -1160,28 +1229,19 @@ function renderPhotoCaption({ body, photo, about, view }) {
   );
 }
 
-// "Image weic2219a: NASA, …" with the ID linked to the original's page (ESA/Webb, NOIRLab), which carries
-// the full credit.
-function pictureCreditLine(telescope, picture, image, instead) {
+// "Image weic2219a: NASA, … (CC BY 4.0)." with the ID linked to the original's own page (ESA/Webb, NOIRLab).
+function pictureCreditLine(telescope, picture, instead) {
   const credit = line('caption-credit', '');
-  const taken = instead ? telescope.credit.replace('reprojected by hips2fits', 'reprojected in your browser') : telescope.credit;
-  const service = instead ? TILES_CREDIT : HIPS2FITS_CREDIT;
-  const page = telescope.page(picture);
-  if (image?.credit && page) {
-    // An image from this site's tiles: its own credit, and no hips2fits (it did not cut this picture).
-    const link = document.createElement('a');
-    link.href = page;
-    link.rel = 'noopener';
-    link.textContent = picture.image;
-    credit.append('Image ', link, `: ${image.credit} (CC BY 4.0). The full credit is on its ${telescope.pageName} page.`);
-  } else if (page) {
-    const link = document.createElement('a');
-    link.href = page;
-    link.rel = 'noopener';
-    link.textContent = picture.image;
-    credit.append('Image ', link, `: ${taken} The full credit is on its ${telescope.pageName} page. ${service}`);
-  } else {
-    credit.append(`Image: ${taken} ${telescope.elsewhere} ${service}`);
+  const link = document.createElement('a');
+  link.href = telescope.page(picture);
+  link.rel = 'noopener';
+  link.textContent = picture.image;
+  const via = telescope.kind === 'webb' && !/ESA\/Webb/.test(picture.credit) ? ', via ESA/Webb' : '';
+  credit.append('Image ', link, `: ${picture.credit.replace(/\.$/, '')}${via} (CC BY 4.0).`);
+  if (!picture.tiles) {
+    // From the CDS HiPS: hips2fits cut it, or this browser did when hips2fits failed.
+    const taken = instead ? telescope.taken.replace('reprojected by hips2fits', 'reprojected in your browser') : telescope.taken;
+    credit.append(` ${taken} ${instead ? TILES_CREDIT : HIPS2FITS_CREDIT}`);
   }
   return credit;
 }

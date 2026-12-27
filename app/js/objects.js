@@ -853,7 +853,8 @@ export function createObjects(els, skymap, callbacks) {
     }
     for (const p of presets) put(p.label, [p.main_id], p.category, { preset: p.id, type: `targets:${p.category}`, where: spot(p) }, 2.5);
     for (const im of images) {
-      put(im.name, [], im.telescope === 'webb' ? 'Webb image' : 'Rubin image',
+      // Also found by "Webb" or "Rubin" and by the titles of its pictures ("IRS 3 Field").
+      put(im.name, [`${im.telescope} image`, ...im.pictures.map((p) => p.title)], im.telescope === 'webb' ? 'Webb image' : 'Rubin image',
         { image: im.id, type: `telescopes:${im.telescope}`, where: spot(im) }, im.named ? 2 : 0);
     }
     for (const s of stars) put(s.name, s.planets.map((p) => p.name), [kindText(s), farText(s)].filter(Boolean).join(' · '), { item: s }, 1.5);

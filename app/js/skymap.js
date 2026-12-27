@@ -96,6 +96,7 @@ const TONE = {
   webb: { line: STYLE.webb, fill: STYLE.webbFill, selected: STYLE.webbSelected, label: STYLE.webbLabel, name: 'Webb image' },
   rubin: { line: STYLE.rubin, fill: STYLE.rubinFill, selected: STYLE.rubinSelected, label: STYLE.rubinLabel, name: 'Rubin image' },
 };
+const FRAME_ROOM = 2.4; // from the zoom where the frame is a readable size, how much closer it still fits in the map
 const WEBB_OUTLINE_MIN_PX = 12; // smaller outlines are drawn as a hexagon instead
 const FONT_UI = '"Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif';
 const FONT_DISPLAY = 'Marcellus, "Iowan Old Style", Georgia, serif';
@@ -324,9 +325,9 @@ export function createSkyMap(els, callbacks) {
       tracked = satellite;
       const dest = { ra: ra * DEG, dec: dec * DEG };
       const goal = flight ? flight.to : view;
-      // `fit` zooms in until the frame is a readable size (never out).
-      // `refit` zooms to that size exactly, out as well as in: from close to Pluto back to the Moon.
-      const zoom = refit ? zoomForFrame(fov) : fit ? Math.max(goal.zoom, zoomForFrame(fov)) : goal.zoom;
+      // `fit` leaves the zoom alone if the frame can be read and fits in the map; `refit` always sets it: from
+      // close to Pluto back to the Moon.
+      const zoom = refit ? zoomForFrame(fov) : fit ? zoomToFit(goal.zoom) : goal.zoom;
       if (angleBetween(goal, dest) < 1e-6 && Math.abs(zoom - goal.zoom) < 1e-9) {
         invalidate();
         return;
@@ -558,6 +559,12 @@ export function createSkyMap(els, callbacks) {
   function zoomForFrame(f) {
     const z = (FRAME_SHARE / GLOBE) / Math.sin((f / 2) * DEG);
     return Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z));
+  }
+
+  // The zoom given, unless the frame would be too small to read there or not fit in the map.
+  function zoomToFit(zoom) {
+    const readable = zoomForFrame(fov);
+    return zoom >= readable && zoom <= readable * FRAME_ROOM ? zoom : readable;
   }
 
   function clampZoom(z) {
@@ -1895,7 +1902,7 @@ export function createSkyMap(els, callbacks) {
     fov = clampFov(preset.fov);
     syncFovControl();
     const sky = toRaDec(preset);
-    flyTo({ ...sky, zoom: Math.max(view.zoom, zoomForFrame(fov)) });
+    flyTo({ ...sky, zoom: zoomToFit(view.zoom) });
     callbacks.onPickPreset(preset.id);
     announce();
   }
@@ -1907,7 +1914,7 @@ export function createSkyMap(els, callbacks) {
     fov = clampFov(item.fov);
     syncFovControl();
     const sky = toRaDec(item);
-    flyTo({ ...sky, zoom: Math.max(view.zoom, zoomForFrame(fov)) });
+    flyTo({ ...sky, zoom: zoomToFit(view.zoom) });
     callbacks.onPickWebb(item.id);
     announce();
   }
@@ -2045,9 +2052,10 @@ export function createSkyMap(els, callbacks) {
     const lz1 = Math.log(dest.zoom);
     const seeBoth = Math.log(Math.max(1, 1.06 / Math.sin(Math.min(theta, HALF_PI) || 1e-9)));
     const dip = Math.max(0, Math.min(lz0, lz1) - seeBoth);
-    const start = performance.now();
+    let start = 0; // the first frame's own time: performance.now() here can be later than that
     flight = { to: dest, raf: 0 };
     const step = (now) => {
+      start ||= now;
       const t = Math.min(1, (now - start) / duration);
       const k = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
       if (theta <= 1e-9) {
@@ -2064,7 +2072,7 @@ export function createSkyMap(els, callbacks) {
         const a = Math.sin((1 - k) * theta) / sinT;
         const b = Math.sin(k * theta) / sinT;
         let p = { x: a * pa.x + b * pb.x, y: a * pa.y + b * pb.y, z: a * pa.z + b * pb.z };
-        if (target?.shown) {
+        if (target?.placed) {
           p = { x: p.x + (target.x - pb.x) * k, y: p.y + (target.y - pb.y) * k, z: p.z + (target.z - pb.z) * k };
           const m = Math.hypot(p.x, p.y, p.z);
           p = { x: p.x / m, y: p.y / m, z: p.z / m };
@@ -2077,7 +2085,7 @@ export function createSkyMap(els, callbacks) {
       if (t < 1) {
         flight.raf = requestAnimationFrame(step);
       } else {
-        Object.assign(view, dest, target?.shown ? toRaDec(target) : {});
+        Object.assign(view, dest, target?.placed ? toRaDec(target) : {});
         flight = null;
       }
       invalidate();

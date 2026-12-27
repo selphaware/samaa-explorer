@@ -725,6 +725,31 @@ input[aria-invalid="true"] {
   stroke: var(--rubin);
 }
 
+/* The telescope's pictures of this field, when it has more than one. */
+.picture-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.picture-choice[hidden] {
+  display: none;
+}
+
+.picture-choice label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.picture-choice select {
+  min-width: 0;
+  max-width: 19rem;
+  height: 32px;
+  font-size: 13px;
+}
+
 .image-actions {
   display: flex;
   gap: 8px;
@@ -1957,7 +1982,8 @@ input[aria-invalid="true"] {
   .field-coord input,
   .field-fov input,
   #preset-filter,
-  .sort-control select {
+  .sort-control select,
+  .picture-choice select {
     font-size: 16px;
   }
 
@@ -1988,6 +2014,17 @@ input[aria-invalid="true"] {
   /* Narrow screens: tighter buttons, so the picture switch and the tools wrap as little as they can. */
   .image-tools {
     column-gap: 8px;
+  }
+
+  .picture-choice {
+    order: 3;
+    flex: 1 1 100%;
+  }
+
+  .picture-choice select {
+    flex: 1 1 auto;
+    max-width: none;
+    height: 40px;
   }
 
   .source-switch button,

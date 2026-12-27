@@ -1,13 +1,12 @@
-// Telescope pictures: where the James Webb Space Telescope outreach images and the Vera C. Rubin
-// Observatory First Look images lie on the sky, and the helpers that find the one inside a field, frame it
-// square and cut it to its own corners. The positions come from the page's own data/sky/jwst.json and
-// data/sky/rubin.json (built by tools/build_jwst_data.py and tools/build_rubin_data.py from the CDS
-// HiPS "JWST Outreach images" and "Rubin First Look"); no service is called here. No DOM access except an
-// offscreen canvas.
+// Telescope pictures: where the James Webb Space Telescope and Vera C. Rubin Observatory images lie on the
+// sky, and the helpers that find the ones inside a field, frame one square and cut it to its own corners. The
+// lists are the page's own data/sky/jwst.json and data/sky/rubin.json (built by tools/build_webb_data.py and
+// tools/build_rubin_data.py); no service is called here. No DOM access except an offscreen canvas.
 //
-// Where CDS stacked several original images on one spot, the HiPS keeps only the pixels of the one it drew
-// last, so a cutout can show parts of two or three pictures at different angles. Each place lists its
-// "pictures": images nothing different is drawn over. The page shows one of them, cut to its corners.
+// A place on the sky holds one or more "pictures", its default first: the same nebula through different
+// instruments, say. Some are cut from a CDS HiPS by hips2fits. A HiPS keeps only the pixels of the image drawn
+// last on a spot, so a cutout can show parts of others; the page cuts it to the picture's corners. The rest, which
+// CDS has no HiPS of or draws another picture over, carry `tiles`: this site's own copy (see tiles.js).
 
 /**
  * The telescopes whose pictures the page can show, in the order Explore offers them: where their list is,
@@ -19,35 +18,38 @@ export const TELESCOPES = [
     kind: 'webb',
     name: 'Webb',
     fullName: 'James Webb Space Telescope',
-    label: 'Webb (JWST outreach)',
+    label: 'Webb',
+    hipsLabel: 'Webb (JWST outreach)', // the caption's name for the CDS HiPS; pictures with tiles of their own say so instead
     hips: 'CDS/P/JWST/EPO',
     data: 'data/sky/jwst.json',
-    credit: 'NASA, ESA, CSA, STScI, via ESA/Webb (CC BY 4.0). Taken from the CDS HiPS “JWST Outreach images” (ODbL), '
-      + 'reprojected by hips2fits and cut to this image’s own corners, so no other image stacked there shows.',
+    credit: 'NASA, ESA, CSA, STScI', // for a picture without a credit line of its own
+    taken: 'Taken from the CDS HiPS “JWST Outreach images” (ODbL), reprojected by hips2fits and cut to this image’s own '
+      + 'corners, so no other image stacked there shows.',
     pageName: 'ESA/Webb',
-    page: (p) => (/^(weic|potm)\d{4}[a-z]$/.test(p.image) ? `https://esawebb.org/images/${p.image}/` : null),
-    elsewhere: 'Each image’s full credit is on esawebb.org.',
+    page: (p) => `https://esawebb.org/images/${encodeURIComponent(p.image)}/`,
   },
   {
     kind: 'rubin',
     name: 'Rubin',
     fullName: 'NSF–DOE Vera C. Rubin Observatory',
     label: 'Rubin',
-    hipsLabel: 'Rubin (First Look)', // the caption's name for the CDS HiPS; images with tiles of their own say so instead
+    hipsLabel: 'Rubin (First Look)',
     hips: 'CDS/P/Rubin/FirstLook',
     data: 'data/sky/rubin.json',
-    credit: 'RubinObs/NOIRLab/SLAC/NSF/DOE/AURA (CC BY 4.0). Taken from the CDS HiPS “NSF–DOE Vera C. Rubin Observatory '
-      + 'First Look” (ODbL), reprojected by hips2fits and cut to this image’s own corners.',
+    credit: 'RubinObs/NOIRLab/SLAC/NSF/DOE/AURA',
+    taken: 'Taken from the CDS HiPS “NSF–DOE Vera C. Rubin Observatory First Look” (ODbL), reprojected by hips2fits and '
+      + 'cut to this image’s own corners.',
     pageName: 'NOIRLab',
-    page: (p) => (/^noirlab\d{4}[a-z]$/.test(p.image) ? `https://noirlab.edu/public/images/${p.image}/` : null),
-    elsewhere: 'The full credit is on noirlab.edu.',
+    page: (p) => `https://noirlab.edu/public/images/${encodeURIComponent(p.image)}/`,
   },
 ];
 export const PICTURE_SIZE_PX = 1200;
 const DEG = Math.PI / 180;
 // An image counts as "in the field" when this share of the smaller of the two overlaps.
 const MIN_SHARE = 0.25;
+const NEAR = 0.15; // of the field: how far from its centre an image counts almost fully
 const MIN_FOV = 0.01; // degrees, as the form allows
+const MIN_FOV_TILES = 0.003; // a picture with tiles of its own is sharp in a smaller frame too
 
 /** Load a telescope's image list; resolves with { images, byId } or rejects with an Error. */
 export async function loadPictures(telescope) {
@@ -64,17 +66,27 @@ export async function loadPictures(telescope) {
     dec: im.dec,
     fov: im.fov,
     radius: Math.hypot(im.w, im.h) / 2, // degrees from the centre to the box's corner
-    outline: im.outline, // rings of [ra, dec]: the pictures' corners
-    pictures: im.pictures, // [{ image, corners: [[ra, dec] × 4] }], the default first
-    tiles: im.tiles ?? null, // this site's own tiles (images CDS has no HiPS of): see tiles.js
-    credit: im.credit ?? null, // the image's own credit line, where it differs from the telescope's
+    outline: im.outline, // rings of [ra, dec]: the corners of the pictures drawn on the map
+    // The default first: { image, corners: [[ra, dec] × 4], label, title, published, credit, tiles }. `label` says what
+    // tells it from the others (the instruments), `published` is 'YYYY-MM', `tiles` null for one hips2fits cuts.
+    pictures: im.pictures.map((p) => ({
+      image: p.image,
+      corners: p.corners,
+      label: p.label ?? '',
+      title: p.title ?? '',
+      published: p.published ?? '',
+      credit: p.credit ?? im.credit ?? telescope.credit,
+      tiles: p.tiles ?? im.tiles ?? null,
+    })),
   }));
   return { images, byId: new Map(images.map((im) => [im.id, im])) };
 }
 
 /**
- * The images inside a field ({ ra, dec, fov } in degrees), best first: by the area they share
- * with the field. Each entry is { image, overlap } with overlap in square degrees of the field's plane.
+ * The images inside a field ({ ra, dec, fov } in degrees), best first: those that hold the field's centre, then
+ * the rest, each by the area it shares with the field, which counts for less the further the image is from
+ * the centre. So a field put on something shows the image of it, not a larger one near the edge. Each entry is
+ * { image, overlap } with overlap in square degrees of the field's plane.
  */
 export function imagesInField(images, field) {
   const half = Math.tan((field.fov / 2) * DEG) / DEG; // the cutout's half-width in its tangent plane
@@ -82,18 +94,23 @@ export function imagesInField(images, field) {
   const reach = field.fov * 0.71 + 0.01;
   const found = [];
   for (const image of images) {
-    if (separation(image.ra, image.dec, field.ra, field.dec) > reach + image.radius) continue;
+    const away = separation(image.ra, image.dec, field.ra, field.dec);
+    if (away > reach + image.radius) continue;
     let overlap = 0;
     let area = 0;
+    let centred = false;
     for (const ring of image.outline) {
       const pts = ring.map(([ra, dec]) => toPlane(ra, dec, field.ra, field.dec));
       if (pts.some((p) => !p)) continue; // behind the plane: far outside any field allowed here
       area += Math.abs(polygonArea(pts));
       overlap += Math.abs(polygonArea(clipToBox(pts, half)));
+      centred ||= contains(pts, [0, 0]);
     }
-    if (overlap > 0 && overlap >= MIN_SHARE * Math.min(area, fieldArea)) found.push({ image, overlap });
+    if (overlap > 0 && overlap >= MIN_SHARE * Math.min(area, fieldArea)) {
+      found.push({ image, overlap, centred, worth: overlap * Math.exp(-((away / (NEAR * field.fov)) ** 2)) });
+    }
   }
-  return found.sort((a, b) => b.overlap - a.overlap);
+  return found.sort((a, b) => b.centred - a.centred || b.worth - a.worth);
 }
 
 /**
@@ -142,8 +159,8 @@ export function pictureFrame(picture, field, aspect = 1) {
   const across = Math.hypot(...(flat ? a : b));
   const upright = Math.hypot(...(flat ? b : a));
   const width = aspect === 1 ? longest : Math.max(across, upright * aspect);
-  // Not below the form's smallest field: the HiPS holds only a hundred pixels or so across a tiny picture.
-  const fov = Math.max(MIN_FOV, (2 * Math.atan((Math.tan(width * DEG) * 1.04) / 2)) / DEG);
+  // From the HiPS, not below the form's smallest field: it holds only a hundred pixels or so of a tiny picture.
+  const fov = Math.max(picture.tiles ? MIN_FOV_TILES : MIN_FOV, (2 * Math.atan((Math.tan(width * DEG) * 1.04) / 2)) / DEG);
   return {
     ra: Number(ra0.toFixed(6)),
     dec: Number(dec0.toFixed(6)),
