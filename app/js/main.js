@@ -1212,7 +1212,8 @@ function extent(across, { width, height }, up = widened(across, height / width))
 
 function renderPictureCaption({ telescope, image, picture, view, size, instead }, scale) {
   const { ra, dec, fov, target, rotation = 0 } = view;
-  // What tells this picture from the others here: ESA/Webb's title, the instruments, when it was released.
+  // First what tells this picture from the others here (ESA/Webb's title, the instruments, when it was released)
+  // and what it shows; then where it came from.
   const about = [picture.label, picture.published && `released ${monthOf(picture.published)}`].filter(Boolean).join(', ');
   const titleLine = picture.title ? line('caption-view', `“${picture.title}”${about ? ` · ${about}` : ''}`) : null;
   // Where the pixels come from: the CDS HiPS (cut by hips2fits), or this site's own tiles of the image.
@@ -1233,6 +1234,9 @@ function renderPictureCaption({ telescope, image, picture, view, size, instead }
   ui.caption.replaceChildren(...[
     line('caption-target', image.name),
     titleLine,
+    picture.note ? line('caption-about', picture.note) : null,
+    picture.drawnOn ? line('caption-note', picture.drawnOn) : null,
+    telescope.look ? line('caption-look', telescope.look) : null,
     fieldLine,
     sourceLine,
     line('caption-coords',

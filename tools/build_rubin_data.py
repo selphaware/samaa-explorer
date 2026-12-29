@@ -12,6 +12,9 @@ site's own tiles (cut by tools/rubin_tiles.py). Their corners come from the astr
 each image (tools/rubin_wcs.py); the tiling workflow checks it against Gaia stars before uploading. Their entries
 carry a "tiles" object (where the tiles are, their layout and the image's astrometry) and their own credit.
 
+tools/rubin/notes.csv says in a sentence or two what each image shows (written for this site from NOIRLab's
+descriptions); an image without a note is an error.
+
 The output has the same shape as jwst.json, so the page treats each image as a place with one picture.
 
 Usage:  python tools/build_rubin_data.py [--out PATH]
@@ -35,6 +38,7 @@ import rubin_wcs  # noqa: E402
 from rubin_tiles import OVERLAP, TILE_SIZE, max_level, rows as tiled_rows, wcs_of  # noqa: E402
 
 IMAGES_FILE = ROOT / 'tools' / 'rubin' / 'images.csv'
+NOTES_FILE = ROOT / 'tools' / 'rubin' / 'notes.csv'
 MOC_FILE = ROOT / 'tools' / 'rubin' / 'moc_o7.json'
 OUT_FILE = ROOT / 'app' / 'data' / 'sky' / 'rubin.json'
 HIPS = 'CDS/P/Rubin/FirstLook'
@@ -122,6 +126,12 @@ def main() -> None:
                        'tileSize': TILE_SIZE, 'overlap': OVERLAP, 'maxLevel': max_level(width, height),
                        'source': row['source'], 'wcs': w.as_json()}
         images.append(im)
+    notes = {r['image']: r['note'] for r in csv.DictReader(NOTES_FILE.open(encoding='utf-8'))}
+    every = [p for im in images for p in im['pictures']]
+    if {p['image'] for p in every} != set(notes) or not all(notes.values()):
+        raise SystemExit(f'notes.csv must have a note for each of these images and no others: {[p["image"] for p in every]}')
+    for p in every:
+        p['note'] = notes[p['image']]
     doc = {
         'generated_by': 'tools/build_rubin_data.py',
         'generated_at': dt.date.today().isoformat(),
@@ -135,7 +145,7 @@ def main() -> None:
                    for im in images],
     }
     out = Path(sys.argv[sys.argv.index('--out') + 1]) if '--out' in sys.argv else OUT_FILE  # tests write elsewhere
-    out.write_text(json.dumps(doc, separators=(',', ':')) + '\n')
+    out.write_text(json.dumps(doc, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
     print(f'{out}: {len(images)} images, {sum(im["area"] for im in images):.1f} deg2')
     for im in images:
         print(f'  {im["name"]}: frame {im["ra"]} {im["dec"]} fov {im["fov"]}')

@@ -656,7 +656,16 @@ input[aria-invalid="true"] {
 /* What a picture shows, in a sentence or two. */
 .caption-about {
   max-width: 74ch;
+  margin: 4px 0 5px;
   font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--vellum);
+}
+
+/* Why a telescope's pictures look as they do: the same words under each of them, so quieter than what this one shows. */
+.caption-look {
+  max-width: 82ch;
+  margin-bottom: 6px;
   line-height: 1.5;
 }
 

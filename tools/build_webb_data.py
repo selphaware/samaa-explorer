@@ -16,6 +16,9 @@ one its place shows to begin with. Each picture carries what it shows (`label`: 
 its month of release and its credit line; for the pictures in the HiPS those are in tools/webb/cds_pictures.csv.
 tools/webb/names.csv names places that places.json could only describe by their constellation, and
 tools/webb/left_out.csv lists pictures in the HiPS left out here because a new one shows the same and more.
+tools/webb/notes.csv says in a sentence or two what each picture shows (written for this site from ESA/Webb's
+descriptions), and in `drawn_on` what its makers drew on it that is no part of the photograph. A picture without a
+note is an error.
 
 Where a tiled picture lies is ESA/Webb's published astrometry, corrected by the shift, turn and stretch that
 tools/webb_check.py measured against catalogue stars (tools/webb/measured.json). An image that has not been
@@ -132,6 +135,14 @@ def main() -> None:
         raise SystemExit('two places have the same name')
 
     every = [p for im in out for p in im['pictures']]
+    notes = {r['image']: r for r in table('notes.csv')}
+    odd = sorted({p['image'] for p in every} ^ set(notes)) + [i for i, r in notes.items() if not r['note']]
+    if odd:
+        raise SystemExit(f'notes.csv: no note for these pictures, or notes for pictures that are not shown: {odd}')
+    for p in every:
+        p['note'] = notes[p['image']]['note']
+        if notes[p['image']]['drawn_on']:
+            p['drawnOn'] = notes[p['image']]['drawn_on']
     doc = {
         'hips': cds['hips'], 'snapshot': cds['snapshot'],
         'credit': 'Images: ESA/Webb, NASA, CSA and STScI (each with its own credit line), CC BY 4.0. HiPS: CDS (ODbL 1.0).',

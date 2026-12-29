@@ -64,6 +64,9 @@ ESA/Webb's (tools/webb/images.csv, tools/webb/cds_pictures.csv); tools/webb/left
 that are not used, and why. This work has made use of data from the European Space Agency (ESA) mission Gaia, of
 the Hubble Source Catalog and Pan-STARRS (MAST, STScI) and of 2MASS.
 
+What each picture shows ("note" and "drawnOn") is written for this site in plain words from ESA/Webb's own
+descriptions, read 27 and 29 December 2026 (tools/webb/notes.csv).
+
 Rubin images (data/sky/rubin.json)
 ----------------------------------
 Where the two NSF–DOE Vera C. Rubin Observatory First Look images lie, used by the map's Rubin layer,
@@ -92,6 +95,9 @@ from that astrometry (noirlab2616a), a polynomial correction fitted to Gaia DR3 
 NSF–DOE Vera C. Rubin Observatory/NOIRLab/SLAC/AURA, CC BY 4.0 (https://noirlab.edu/public/copyright/); the
 Seagull image's processing: T.A. Rector (University of Alaska Anchorage/NSF NOIRLab), D. de Martin and
 M. Zamani (NSF NOIRLab); the 2026 ED138 image's: M. Jurić (UW), D. de Martin and M. Zamani (NSF NOIRLab).
+
+What each picture shows ("note") is written for this site in plain words from NOIRLab's descriptions, read 27 and 29
+December 2026 (tools/rubin/notes.csv).
 
 The Nancy Grace Roman Space Telescope has no HiPS at CDS yet (the registry lists only IRSA's simulated
 Roman skies), so none of its images are on the map. The telescope itself is, among the spacecraft.
