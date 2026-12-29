@@ -14,7 +14,8 @@
 /**
  * The telescopes whose pictures the page can show, in the order Explore offers them: where their list is,
  * which HiPS hips2fits cuts them from, and how they are named and credited. `page(picture)` is the URL of
- * the original image's own page (which carries its full credit), or null.
+ * the original image's own page (which carries its full credit), or null. `look` says under every picture why this
+ * telescope's pictures look the way they do.
  */
 export const TELESCOPES = [
   {
@@ -28,6 +29,8 @@ export const TELESCOPES = [
     credit: 'NASA, ESA, CSA, STScI', // for a picture without a credit line of its own
     taken: 'Taken from the CDS HiPS “JWST Outreach images” (ODbL), reprojected by hips2fits and cut to this image’s own '
       + 'corners, so no other image stacked there shows.',
+    look: 'Webb sees infrared light, which the eye cannot, so the colours are assigned: usually blue for the shortest '
+      + 'wavelengths and red for the longest. The spikes on bright points come from the telescope’s mirrors.',
     pageName: 'ESA/Webb',
     page: (p) => `https://esawebb.org/images/${encodeURIComponent(p.image)}/`,
   },
@@ -42,6 +45,8 @@ export const TELESCOPES = [
     credit: 'RubinObs/NOIRLab/SLAC/NSF/DOE/AURA',
     taken: 'Taken from the CDS HiPS “NSF–DOE Vera C. Rubin Observatory First Look” (ODbL), reprojected by hips2fits and '
       + 'cut to this image’s own corners.',
+    look: 'Rubin takes many exposures through several colour filters and adds them together, so faint things show and '
+      + 'the colours are stronger than the eye would see.',
     pageName: 'NOIRLab',
     page: (p) => `https://noirlab.edu/public/images/${encodeURIComponent(p.image)}/`,
   },
@@ -91,12 +96,14 @@ export async function loadPictures(telescope) {
       published: p.published ?? '',
       credit: p.credit ?? im.credit ?? telescope.credit,
       tiles: p.tiles ?? im.tiles ?? null,
-      // Only the Event Horizon Telescope's: the picture itself, what kind it is ('seen', 'modelled' or 'simulated'),
-      // the page it was published on and what it shows, in a sentence or two.
+      // What it shows, in a sentence or two, and what its makers drew on it that is no part of the photograph.
+      note: p.note ?? '',
+      drawnOn: p.drawnOn ?? '',
+      // Only the Event Horizon Telescope's: the picture itself, what kind it is ('seen', 'modelled' or 'simulated')
+      // and the page it was published on.
       file: p.file ?? null,
       kind: p.kind ?? 'seen',
       page: p.page ?? null,
-      note: p.note ?? '',
     })),
   }));
   return { images, byId: new Map(images.map((im) => [im.id, im])) };

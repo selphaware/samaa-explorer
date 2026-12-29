@@ -214,6 +214,13 @@ as a HiPS at CDS, so hips2fits cannot cut them. The only Roman sets in the CDS r
 *simulated* skies (OpenUniverse 2024, Roman data challenges), which this page will not show as real
 images. Roman can be added the same way once CDS publishes a real Roman HiPS.
 
+**What the pictures show.** Under every Webb and Rubin picture the page says in a sentence or two what it shows, and
+explains what looks odd: spikes, black gaps, bent galaxies, more than one telescope's light in one picture. The texts
+are in `tools/webb/notes.csv` and `tools/rubin/notes.csv`, written for this site from ESA/Webb's and NOIRLab's
+descriptions; the two build scripts put them into the picture lists and stop when a picture has none. They say nothing
+of left, right, up or down, because the page may turn a picture. `drawn_on` in the Webb file says what a picture's
+makers drew on it (only Epsilon Indi Ab: a star symbol and a dashed circle), and the page sets that apart.
+
 ## Black holes (Event Horizon Telescope)
 
 The Event Horizon Telescope (EHT) has pictured eight objects: the black holes M87* and Sagittarius A*, and the starts of
