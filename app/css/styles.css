@@ -44,6 +44,8 @@
   --webb-bright: #e4d8ff;
   --rubin: #6edec4;
   --rubin-bright: #c4fbe9;
+  --eht: #ff9e54;
+  --eht-bright: #ffd0a6;
   --planet: #ffe9b8;
   --moon: #cfd6ea;
   --craft: #ff9d7a;
@@ -344,7 +346,9 @@ input[aria-invalid="true"] {
 
 /* The hint takes the colour and symbol of the telescope whose image Explore shows first. */
 .webb-hint .hint-rubin,
-.webb-hint[data-telescope="rubin"] .hint-webb {
+.webb-hint .hint-eht,
+.webb-hint[data-telescope="rubin"] .hint-webb,
+.webb-hint[data-telescope="eht"] .hint-webb {
   display: none;
 }
 
@@ -355,6 +359,15 @@ input[aria-invalid="true"] {
 .webb-hint[data-telescope="rubin"] .hint-rubin {
   display: block;
   stroke: var(--rubin);
+}
+
+.webb-hint[data-telescope="eht"] {
+  color: var(--eht-bright);
+}
+
+.webb-hint[data-telescope="eht"] .hint-eht {
+  display: block;
+  stroke: var(--eht);
 }
 
 /* ---- alerts ---- */
@@ -640,6 +653,13 @@ input[aria-invalid="true"] {
   color: var(--webb-bright);
 }
 
+/* What a picture shows, in a sentence or two. */
+.caption-about {
+  max-width: 74ch;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
 /* SIMBAD ids pad with runs of spaces ("M  31"); show them as SIMBAD writes them. */
 .caption .simbad-id {
   font-size: 13px;
@@ -723,6 +743,10 @@ input[aria-invalid="true"] {
 
 #source-rubin svg {
   stroke: var(--rubin);
+}
+
+#source-eht svg {
+  stroke: var(--eht);
 }
 
 /* The telescope's pictures of this field, when it has more than one. */
@@ -1423,6 +1447,10 @@ input[aria-invalid="true"] {
   stroke: var(--rubin);
 }
 
+.legend-group .legend-eht svg {
+  stroke: var(--eht);
+}
+
 /* The finder, on the map's top left corner; its results open over the map. */
 .object-finder {
   position: absolute;
@@ -1531,7 +1559,8 @@ input[aria-invalid="true"] {
 }
 
 /* A photograph is not measured against the frame's graduations. */
-.image-panel[data-source="photo"] .image-frame {
+.image-panel[data-source="photo"] .image-frame,
+.image-panel[data-source="eht"] .image-frame {
   background-image: none;
 }
 

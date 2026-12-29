@@ -1,7 +1,8 @@
 // UI wiring: preset library → form → validation → image + catalogue panels, with loading, error and
 // empty states. A Custom position is remembered in localStorage; every view is mirrored in the URL hash.
 // All network access goes through the service adapters; this module never builds a service URL itself.
-// When a Webb (JWST) or Rubin image lies in the field, Explore fetches it as well and shows it first. When the
+// When a Webb (JWST) or Rubin image lies in the field, Explore fetches it as well and shows it first; so it does
+// with the Event Horizon Telescope's picture of a black hole the field is centred on. When the
 // field is framed on a planet, moon or other body NASA has photographed, its photograph comes before those.
 import { loadPresets, DEFAULT_PRESET_ID } from './presets.js';
 import { SURVEYS, DEFAULT_SURVEY, CREDIT as HIPS2FITS_CREDIT } from './services/hips2fits.js';
@@ -9,7 +10,7 @@ import { getCutout } from './cutouts.js';
 import { coneSearch, fieldCensus } from './services/simbad.js';
 import { createSkyMap } from './skymap.js';
 import {
-  loadPictures, imagesInField, choosePicture, pictureFrame, widened, maskPicture, TELESCOPES, PICTURE_SIZE_PX,
+  loadPictures, imagesInField, choosePicture, pictureFrame, widened, maskPicture, separation, TELESCOPES, PICTURE_SIZE_PX,
 } from './webb.js';
 import { drawFromTiles } from './tiles.js';
 import { createObjects } from './objects.js';
@@ -25,6 +26,12 @@ const WIDE = window.matchMedia('(min-width: 1100px) and (min-height: 600px)');
 const TABLE_LIMIT = 200;
 const CENSUS_INLINE = 8; // census groups shown before the "+ k more types" tail
 const SIMBAD_OBJECT_PAGE = 'https://simbad.cds.unistra.fr/simbad/sim-id?Ident=';
+// The kinds of picture the Event Horizon Telescope's list holds: how the menu groups them, and what the page says.
+const PICTURE_KINDS = {
+  seen: { group: 'What the telescope saw', alt: 'Event Horizon Telescope image of', plain: true, says: 'Made from the Event Horizon Telescope’s own data.' },
+  modelled: { group: 'Models fitted to its data', alt: 'Model fitted to Event Horizon Telescope data of', says: 'A model fitted to the telescope’s data, not a full picture.' },
+  simulated: { group: 'Computer simulations', alt: 'Computer simulation of', says: 'A computer simulation, not a photograph.' },
+};
 const CUSTOM = 'custom'; // value of select#preset's first option
 const STORAGE_CUSTOM = 'samaa.custom'; // {ra, dec, fov}: the raw strings as typed
 const STORAGE_LAST = 'samaa.lastPreset'; // 'custom' or a preset id; only 'custom' is restored on load
@@ -54,6 +61,7 @@ const ui = {
   imageSources: $('#image-sources'),
   sourceWebb: $('#source-webb'),
   sourceRubin: $('#source-rubin'),
+  sourceEht: $('#source-eht'),
   sourceSurvey: $('#source-survey'),
   sourcePhoto: $('#source-photo'),
   pictureChoice: $('#picture-choice'),
@@ -170,6 +178,7 @@ ui.webb.addEventListener('change', () => {
 });
 ui.sourceWebb.addEventListener('click', () => showSource('webb'));
 ui.sourceRubin.addEventListener('click', () => showSource('rubin'));
+ui.sourceEht.addEventListener('click', () => showSource('eht'));
 ui.sourceSurvey.addEventListener('click', () => showSource('survey'));
 ui.sourcePhoto.addEventListener('click', () => showSource('photo'));
 ui.picture.addEventListener('change', () => pickPicture(shown.active, ui.picture.value));
@@ -297,7 +306,7 @@ function applySelection(event) {
   syncMap({ animate: Boolean(event) });
 }
 
-// ---- telescope images (Webb, Rubin) ----
+// ---- telescope images (Webb, Rubin, Event Horizon Telescope) ----
 
 // Every loaded telescope image, Webb first.
 function pictureImages() {
@@ -348,8 +357,8 @@ function framedWebb(values) {
 }
 
 // The telescope images in a field, per telescope: [{ t, found: [{ image, overlap }] }], in the order Explore
-// shows them. Webb comes first, then Rubin, unless the field is framed on an image picked in the list or on
-// the map: that image's telescope comes first, and that image first within it.
+// shows them. Webb comes first, then Rubin, then the Event Horizon Telescope, unless the field is framed on an
+// image picked in the list or on the map: that image's telescope comes first, and that image first within it.
 function telescopeImages(values) {
   if (!values) return [];
   const framed = framedWebb(values);
@@ -363,6 +372,14 @@ function telescopeImages(values) {
   }).filter((x) => x.found.length);
   if (framed) all.sort((a, b) => (b.t.kind === framed.telescope) - (a.t.kind === framed.telescope));
   return all;
+}
+
+// Whether Explore shows a telescope image before the survey's: any that lies in the field, except a black hole's
+// when the field is not centred on it. That one shows a point somewhere in the field, not the field.
+function comesFirst(found, field) {
+  const [first] = found;
+  if (!first) return false;
+  return first.t.kind !== 'eht' || separation(first.found[0].image.ra, first.found[0].image.dec, field.ra, field.dec) < 0.1 * field.fov;
 }
 
 // Keeps the image list and the hint under the form in step with the field the form describes.
@@ -379,18 +396,21 @@ function syncWebb(values = formValues()) {
   const [first] = found;
   const top = first.found[0].image;
   const count = (x) => x.found.reduce((n, f) => n + f.image.pictures.length, 0);
-  const what = (x) => (count(x) > 1 ? `${count(x)} ${x.t.name} images` : `a ${x.t.name} image`);
+  const one = (t) => `${t.article ?? 'a'} ${t.name} image`;
+  const what = (x) => (count(x) > 1 ? `${count(x)} ${x.t.name} images` : one(x.t));
   const n = count(first);
   const others = ' You can switch between them above the picture.';
   let text;
-  if (found.length > 1) {
+  if (!comesFirst(found, values)) {
+    text = `${capitalise(what(first))} of ${top.name} ${n > 1 ? 'lie' : 'lies'} in this field. You can switch to ${n > 1 ? 'them' : 'it'} above the picture.`;
+  } else if (found.length > 1) {
     text = `${capitalise(found.map(what).join(' and '))} lie in this field. Explore shows the ${first.t.name} image first.${n > 1 ? others : ''}`;
   } else if (first.found.length > 1) {
     text = `${n} ${first.t.name} images lie in this field. Explore shows ${top.named ? top.name : 'the nearest'} first.${others}`;
   } else if (n > 1) {
     text = `${n} ${first.t.name} images${top.named ? ` of ${top.name}` : ''} lie in this field.${others}`;
   } else {
-    text = `A ${first.t.name} image lies in this field${top.named ? `: ${top.name}` : ''}. Explore shows it first.`;
+    text = `${capitalise(one(first.t))} lies in this field${top.named ? `: ${top.name}` : ''}. Explore shows it first.`;
   }
   ui.webbHintText.textContent = text;
   ui.webbHint.dataset.telescope = first.t.kind;
@@ -852,7 +872,7 @@ function findImages(view, shape) {
   // A telescope image the field happens to take in comes first, but not when the field was put around
   // something passing in front of it.
   const passing = Boolean(view.body) && view.body.layer !== 'exo';
-  const active = sources.photo ? 'photo' : found.length && !passing ? found[0].t.kind : 'survey';
+  const active = sources.photo ? 'photo' : !passing && comesFirst(found, view) ? found[0].t.kind : 'survey';
   const note = about && !about.photo ? skyBehind(view.body, about) : '';
   return { view, shape, layout, sources, active, notice: '', note };
 }
@@ -863,6 +883,7 @@ function pictureSource(view, shape, { t, found }, best) {
   const choices = found.flatMap(({ image }) => image.pictures.map((picture) => ({ image, picture })));
   const picked = choices.find((c) => c.picture.image === view.picked?.[t.kind]);
   const { image, picture } = picked ?? best;
+  if (picture.file) return { kind: t.kind, telescope: t, status: 'ok', url: picture.file, image, picture, choices, found, view };
   const frame = { ...view, ...pictureFrame(picture, picked ? { ...view, fov: Infinity } : view, shape) };
   return { kind: t.kind, telescope: t, status: 'loading', image, picture, choices, found, view: frame, size: telescopeSize(shape) };
 }
@@ -887,7 +908,7 @@ function pickPicture(kind, id) {
 
 async function loadImages(state) {
   const loads = [loadSurvey(state)];
-  for (const t of TELESCOPES) if (state.sources[t.kind]) loads.push(loadPictureImage(state, t.kind));
+  for (const t of TELESCOPES) if (state.sources[t.kind]?.status === 'loading') loads.push(loadPictureImage(state, t.kind));
   await Promise.allSettled(loads);
   const complete = Object.values(state.sources).every((source) => source.status === 'ok');
   if (complete && state.view === shown?.view) picturesByShape.push(state);
@@ -977,7 +998,7 @@ function keepUrl(blob) {
   return url;
 }
 
-// Shows one of the current Explore's pictures ('webb', 'rubin' or 'survey') with its caption and marks.
+// Shows one of the current Explore's pictures ('webb', 'rubin', 'eht', 'photo' or 'survey') with its caption and marks.
 function showSource(kind) {
   const state = shown;
   const source = state?.sources[kind];
@@ -1007,12 +1028,17 @@ function showSource(kind) {
   }
   const { view } = source;
   const alt = source.photo ? `NASA photograph of ${photographed(source.body)}` : source.telescope ? pictureAltText(source) : altText(state.view);
-  displayImage(source.url, alt).then(() => {
+  const own = source.photo || source.picture?.file; // a file of this site's, not a cutout of the sky
+  displayImage(source.url, alt, own ? 'this site’s copy of the picture could not be loaded' : undefined).then(() => {
     if (shown !== state || state.active !== kind) return;
     setImageStatus('');
     ui.fullOpen.disabled = false;
     if (source.photo) {
       renderPhotoCaption(source); // no scale, crosshair or compass: it is not a map of the sky
+      return;
+    }
+    if (source.picture?.file) {
+      renderFileCaption(source); // nor is this
       return;
     }
     const scale = scaleFor(view.fov, source.size);
@@ -1033,7 +1059,7 @@ function renderSourceSwitch(state) {
   ui.imageSources.hidden = !state.sources.photo && !TELESCOPES.some((t) => state.sources[t.kind]);
   ui.sourcePhoto.hidden = !state.sources.photo;
   ui.sourcePhoto.setAttribute('aria-pressed', String(state.active === 'photo'));
-  for (const [button, kind] of [[ui.sourceWebb, 'webb'], [ui.sourceRubin, 'rubin']]) {
+  for (const [button, kind] of [[ui.sourceWebb, 'webb'], [ui.sourceRubin, 'rubin'], [ui.sourceEht, 'eht']]) {
     button.hidden = !state.sources[kind];
     button.setAttribute('aria-pressed', String(state.active === kind));
   }
@@ -1052,13 +1078,21 @@ function renderPictureChoice(source) {
   }
   ui.picture.dataset.of = choices.map((c) => c.picture.image).join();
   const several = source.found.length > 1;
-  ui.picture.replaceChildren(...source.found.flatMap(({ image }) => {
-    const options = image.pictures.map((p) => new Option([p.label, monthOf(p.published)].filter(Boolean).join(', ') || p.image, p.image));
-    if (!several) return options;
+  const grouped = (label, pictures, option) => {
     const group = document.createElement('optgroup');
-    group.label = image.name;
-    group.append(...options);
+    group.label = label;
+    group.append(...pictures.map(option));
     return group;
+  };
+  ui.picture.replaceChildren(...source.found.flatMap(({ image }) => {
+    // The Event Horizon Telescope's by what they are, so that a simulation is never taken for a picture.
+    if (source.telescope.kind === 'eht') {
+      return Object.entries(PICTURE_KINDS).filter(([kind]) => image.pictures.some((p) => p.kind === kind))
+        .map(([kind, { group }]) => grouped(several ? `${image.name}: ${group.toLowerCase()}` : group,
+          image.pictures.filter((p) => p.kind === kind), (p) => new Option(p.label, p.image)));
+    }
+    const option = (p) => new Option([p.label, monthOf(p.published)].filter(Boolean).join(', ') || p.image, p.image);
+    return several ? grouped(image.name, image.pictures, option) : image.pictures.map(option);
   }));
   ui.picture.value = source.picture.image;
 }
@@ -1069,11 +1103,11 @@ function monthOf(published) {
   return month ? new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : '';
 }
 
-function displayImage(src, alt) {
+function displayImage(src, alt, failure = 'hips2fits returned an image the browser could not decode') {
   const img = ui.image;
   return new Promise((resolve, reject) => {
     img.onload = resolve;
-    img.onerror = () => reject(new Error('hips2fits returned an image the browser could not decode'));
+    img.onerror = () => reject(new Error(failure));
     img.alt = alt;
     img.src = src;
   }).then(() => {
@@ -1133,6 +1167,7 @@ function altText({ ra, dec, fov, survey, target }) {
 
 function pictureAltText({ telescope, image, picture, view }) {
   const what = image.named ? image.name : 'an unnamed field';
+  if (picture.file) return `${PICTURE_KINDS[picture.kind].alt} ${what} (${picture.label})`;
   return `${telescope.fullName} image of ${what}${picture.label ? ` (${picture.label})` : ''}, centred on RA ${deg(view.ra, 4)}°, Dec ${signedDeg(view.dec, 4)}°, `
     + `${view.fov}° field of view`;
 }
@@ -1225,6 +1260,25 @@ function renderPhotoCaption({ body, photo, about, view }) {
     line('caption-field', about.facts),
     line('caption-survey', `A NASA photograph of ${photographed(body)}, not a view of it ${about.when}.`),
     line('caption-coords', `On the sky at RA ${deg(view.ra, 5)}°, Dec ${signedDeg(view.dec, 5)}° (ICRS), as seen from ${about.from}${about.below ? ', through the Earth: it is below the horizon' : ''}`),
+    credit,
+  );
+}
+
+// A picture of the Event Horizon Telescope's: first what kind of picture it is, then what it shows.
+function renderFileCaption({ telescope, image, picture, view }) {
+  const { plain, says } = PICTURE_KINDS[picture.kind];
+  const credit = line('caption-credit', '');
+  const link = document.createElement('a');
+  link.href = telescope.page(picture);
+  link.rel = 'noopener';
+  link.textContent = picture.title ? `“${picture.title}”` : picture.credit;
+  credit.append('Original: ', link, `${picture.title ? `, ${picture.credit}` : ''} (CC BY 4.0). Cropped and resized here.`);
+  ui.caption.replaceChildren(
+    line('caption-target', image.name),
+    line('caption-view', `${picture.label} · published ${monthOf(picture.published)}`),
+    line(plain ? 'caption-survey' : 'caption-note', says),
+    line('caption-about', picture.note),
+    line('caption-coords', `On the sky at RA ${deg(image.ra, 5)}°, Dec ${signedDeg(image.dec, 5)}° (ICRS), a point far too small to see in this ${view.fov}° field`),
     credit,
   );
 }

@@ -1,0 +1,9 @@
+id,name,ra,dec,fov,position
+eht-m87,M87* (black hole in galaxy M87),187.705931,12.391123,0.2,ICRF3 J1230+1223
+eht-sgr-a,Sagittarius A* (our galaxy’s black hole),266.416837,-29.007811,0.1,Reid & Brunthaler 2004 (J2000)
+eht-centaurus-a,Centaurus A (its black hole’s jet),201.365063,-43.019113,0.3,ICRF3 J1325-4301
+eht-3c279,3C 279 (quasar’s jet),194.046527,-5.789312,0.1,ICRF3 J1256-0547
+eht-3c84,"3C 84 (heart of Perseus A, NGC 1275)",49.950667,41.511696,0.1,ICRF3 J0319+4130
+eht-j1924,J1924−2914 (blazar’s jet),291.212733,-29.2417,0.1,ICRF3 J1924-2914
+eht-nrao530,NRAO 530 (quasar’s jet),263.261274,-13.08043,0.1,ICRF3 J1733-1304
+eht-oj287,OJ 287 (jet of a suspected pair of black holes),133.703646,20.108511,0.1,ICRF3 J0854+2006

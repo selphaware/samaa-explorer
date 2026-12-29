@@ -63,6 +63,7 @@
         <p id="webb-hint" class="webb-hint" hidden>
           <svg class="hint-webb" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M14.2 8L11.1 13.37H4.9L1.8 8L4.9 2.63H11.1Z"/></svg>
           <svg class="hint-rubin" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.6"/></svg>
+          <svg class="hint-eht" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="4.6"/><path d="M12.27 9.72A4.6 4.6 0 0 1 3.73 9.72" stroke-width="3"/></svg>
           <span id="webb-hint-text"></span>
         </p>
         <p id="body-hint" class="body-hint" aria-live="polite" hidden></p>
@@ -112,6 +113,10 @@
               <button type="button" id="source-rubin" aria-pressed="false" hidden>
                 <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.6"/></svg>
                 Rubin image
+              </button>
+              <button type="button" id="source-eht" aria-pressed="false" hidden>
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="4.6"/><path d="M12.27 9.72A4.6 4.6 0 0 1 3.73 9.72" stroke-width="3"/></svg>
+                EHT image
               </button>
               <button type="button" id="source-survey" aria-pressed="false">Survey</button>
             </div>
@@ -247,6 +252,7 @@
                   <ul aria-label="Telescope images">
                     <li class="legend-webb" data-type="telescopes:webb"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M14.2 8L11.1 13.37H4.9L1.8 8L4.9 2.63H11.1Z"/></svg>Webb images</li>
                     <li class="legend-rubin" data-type="telescopes:rubin"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.6"/></svg>Rubin images</li>
+                    <li class="legend-eht" data-type="telescopes:eht"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="4.6"/><path d="M12.27 9.72A4.6 4.6 0 0 1 3.73 9.72" stroke-width="3"/></svg>Black holes (EHT)</li>
                   </ul>
                 </section>
               </div>
@@ -307,6 +313,7 @@
       <p>This research has made use of the SIMBAD database, operated at CDS, Strasbourg, France (Wenger et al. 2000, A&amp;AS 143, 9).</p>
       <p>Webb images: <a href="https://esawebb.org/images/" rel="noopener">ESA/Webb</a>, NASA, CSA and STScI, under <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">CC BY 4.0</a>; each picture’s own credit is beneath it. Those released by April 2025 mostly come from the CDS HiPS “JWST Outreach images” (ODbL), cropped and reprojected by hips2fits and cut to their own corners here. The rest are drawn in your browser from this site’s own copies of ESA/Webb’s files, placed with positions measured against the Gaia, Hubble Source, Pan-STARRS and 2MASS catalogues (<a href="data/sky/SOURCES.txt">details</a>).</p>
       <p>Rubin images: NSF–DOE Vera C. Rubin Observatory, under <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">CC BY 4.0</a>; each picture’s own credit is beneath it. Two First Look images of June 2025 (<a href="https://noirlab.edu/public/images/noirlab2521a/" rel="noopener">noirlab2521a</a>, <a href="https://noirlab.edu/public/images/noirlab2521b/" rel="noopener">noirlab2521b</a>; RubinObs/NOIRLab/SLAC/NSF/DOE/AURA) come from the CDS HiPS “Rubin First Look” (ODbL), cropped and reprojected by hips2fits. Five later images, which CDS has no HiPS of, are drawn in your browser from this site’s own copy of NOIRLab’s files: <a href="https://noirlab.edu/public/images/noirlab2616a/" rel="noopener">Ocean of Stars</a>, <a href="https://noirlab.edu/public/images/noirlab2618a/" rel="noopener">the COSMOS field</a>, <a href="https://noirlab.edu/public/images/noirlab2619a/" rel="noopener">the field of supernova SN 2026gzf</a>, <a href="https://noirlab.edu/public/images/noirlab2625a/" rel="noopener">the Seagull Nebula</a> and <a href="https://noirlab.edu/public/images/noirlab2626d/" rel="noopener">the star field of 2026 ED138</a>.</p>
+      <p>Black holes and their jets: the <a href="https://eventhorizontelescope.org/" rel="noopener">Event Horizon Telescope</a> (EHT), from its papers and press releases under <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">CC BY 4.0</a>; each picture’s own credit is beneath it. Simulations and models are marked as such.</p>
       <p>Planets, moons, asteroids, comets and spacecraft: positions from <a href="https://ssd.jpl.nasa.gov/horizons/" rel="noopener">NASA/JPL Horizons</a>, collected ahead of time and computed in your browser. Satellites: orbits from <a href="https://celestrak.org/" rel="noopener">CelesTrak</a>, saved to this site every few hours, positions by <a href="https://github.com/shashwatak/satellite-js" rel="noopener">satellite.js</a> (MIT licence). Stars with planets: the <a href="https://exoplanetarchive.ipac.caltech.edu/" rel="noopener">NASA Exoplanet Archive</a>, operated by Caltech under contract with NASA. Photographs of planets and moons: NASA, each credited beneath it; their use here implies no endorsement by NASA.</p>
       <p>Star chart: Hipparcos stars to magnitude 6, the IAU constellation figures and José R. Vieira’s Milky Way outlines, as prepared by Olaf Frohn for d3-celestial (BSD licence; <a href="data/sky/SOURCES.txt">sources</a>).</p>
       <p class="credits-home">Samaa Explorer is part of the <a href="https://selpha.com/">SelphaWare lab</a>. The <a href="https://github.com/selphaware/samaa-explorer" rel="noopener">source is on GitHub</a>.</p>

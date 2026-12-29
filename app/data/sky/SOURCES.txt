@@ -125,6 +125,26 @@ photos.json and img/bodies
 NASA photographs from images.nasa.gov, by image number, with the credit NASA gives each; cropped to a square
 by tools/photos/fetch.py. NASA does not endorse this site.
 
+Black holes (eht.json and img/eht)
+----------------------------------
+Pictures from the Event Horizon Telescope of eight objects, each cut from the original that tools/eht/pictures.csv
+names, all under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Cropped and resized; three are turned the way
+the paper prints them, and in six the black that the paper's printing had greyed was set back to black. Nothing else was
+changed.
+
+  EHT Collaboration, via ESO        eso1907a, eso2105a, eso2208-eht-mwa, eso2406a (https://www.eso.org/public/images/)
+  A&A 693, A265 (2025), Fig. 1      M87* on 6 April 2017 and 21 April 2018, and four panels of a computer simulation
+  A&A 704, A91 (2025), Fig. 6       M87* in polarised light in 2017, 2018 and 2021
+  Nature Astronomy 5, 1017 (2021)   Centaurus A
+  A&A 640, A69 (2020), Fig. 4       3C 279 in 2017
+  arXiv:2607.16104 (2026)           3C 279 in 2021
+  A&A 682, L3 (2024), Fig. 2        3C 84: a model fitted to the data, not a picture
+  ApJ 934, 145 (2022)               J1924-2914
+  ApJ 943, 170 (2023), Fig. 5       NRAO 530
+  A&A 705, A23 (2026), Fig. 4       OJ 287
+
+Positions: ICRF3; Sagittarius A* from Reid & Brunthaler (2004). Six of them agree with Gaia DR3 to 0.02 arcsecond.
+
 d3-celestial licence
 --------------------
 Copyright (c) 2015, Olaf Frohn
