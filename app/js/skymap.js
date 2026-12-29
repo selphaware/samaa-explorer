@@ -5,7 +5,8 @@
 // It reads only the page's own data files and never calls a service; it changes the form only when
 // the user acts on the map (onPick / onPickPreset / onPickWebb), never when the form moves it (setTarget).
 // Telescope images are drawn as their outlines, or where an outline would be too small to see, as a hexagon
-// (Webb, like one of its mirror segments) or a circle (Rubin, like its single round mirror).
+// (Webb, like one of its mirror segments) or a circle (Rubin, like its single round mirror). The Event Horizon
+// Telescope's black holes are points: always a glowing ring.
 // Planets, moons, spacecraft and stars with planets are drawn where solar.js says they are at the moment
 // shown. A planet's moons are counted beside its name until the map is zoomed in far enough to part them.
 // Satellites round the Earth (satellites.js) are drawn as seen from one place, so only those above its
@@ -64,6 +65,9 @@ const STYLE = {
   rubinFill: 'rgba(110, 222, 196, 0.07)',
   rubinSelected: '#c4fbe9',
   rubinLabel: 'rgba(196, 246, 230, 0.95)',
+  eht: 'rgba(255, 158, 84, 0.95)',
+  ehtSelected: '#ffd0a6',
+  ehtLabel: 'rgba(255, 214, 178, 0.95)',
   planetLabel: '#fff4da',
   moon: '#cfd6ea',
   moonLabel: 'rgba(214, 221, 240, 0.95)',
@@ -95,6 +99,7 @@ const SAT_KINDS = ['other', 'starlink', 'internet', 'geo', 'navigation', 'scienc
 const TONE = {
   webb: { line: STYLE.webb, fill: STYLE.webbFill, selected: STYLE.webbSelected, label: STYLE.webbLabel, name: 'Webb image' },
   rubin: { line: STYLE.rubin, fill: STYLE.rubinFill, selected: STYLE.rubinSelected, label: STYLE.rubinLabel, name: 'Rubin image' },
+  eht: { line: STYLE.eht, fill: 'transparent', selected: STYLE.ehtSelected, label: STYLE.ehtLabel, name: 'Event Horizon Telescope image' },
 };
 const FRAME_ROOM = 2.4; // from the zoom where the frame is a readable size, how much closer it still fits in the map
 const WEBB_OUTLINE_MIN_PX = 12; // smaller outlines are drawn as a hexagon instead
@@ -1081,6 +1086,7 @@ export function createSkyMap(els, callbacks) {
       ctx.lineWidth = isSelected ? 1.8 : 1.2;
       ctx.strokeStyle = isSelected || m.webb === hovered ? m.webb.tone.selected : m.webb.tone.line;
       if (m.webb.tone === TONE.rubin) drawCircle(ctx, m.sx, m.sy, isSelected ? s + 1 : s);
+      else if (m.webb.tone === TONE.eht) drawRing(ctx, m.sx, m.sy, isSelected ? s + 1 : s);
       else drawHexagon(ctx, m.sx, m.sy, isSelected ? s + 1 : s);
       onScreenMarkers.push({ ...m, label: m.webb.label, fov: m.webb.fov });
     }
@@ -2154,6 +2160,20 @@ export function drawCircle(c, x, y, s) {
   c.beginPath();
   c.arc(x, y, s * 1.05, 0, 2 * Math.PI);
   c.stroke();
+}
+
+/** One of the Event Horizon Telescope's black holes: a thick ring, brighter below, like its pictures of them. */
+export function drawRing(c, x, y, s) {
+  const width = c.lineWidth;
+  c.lineWidth = width + 0.9;
+  c.beginPath();
+  c.arc(x, y, s * 0.8, 0, 2 * Math.PI);
+  c.stroke();
+  c.lineWidth = width + 2.6;
+  c.beginPath();
+  c.arc(x, y, s * 0.8, 0.12 * Math.PI, 0.88 * Math.PI);
+  c.stroke();
+  c.lineWidth = width;
 }
 
 /** A Webb image too small to outline: a hexagon, like one of the telescope's mirror segments. */

@@ -1,12 +1,15 @@
-// Telescope pictures: where the James Webb Space Telescope and Vera C. Rubin Observatory images lie on the
-// sky, and the helpers that find the ones inside a field, frame one square and cut it to its own corners. The
-// lists are the page's own data/sky/jwst.json and data/sky/rubin.json (built by tools/build_webb_data.py and
-// tools/build_rubin_data.py); no service is called here. No DOM access except an offscreen canvas.
+// Telescope pictures: where the James Webb Space Telescope and Vera C. Rubin Observatory images and the Event
+// Horizon Telescope's black holes lie on the sky, and the helpers that find the ones inside a field, frame one
+// square and cut it to its own corners. The lists are the page's own data/sky/jwst.json, rubin.json and eht.json
+// (built by tools/build_webb_data.py, build_rubin_data.py and build_eht_data.py); no service is called here. No
+// DOM access except an offscreen canvas.
 //
 // A place on the sky holds one or more "pictures", its default first: the same nebula through different
 // instruments, say. Some are cut from a CDS HiPS by hips2fits. A HiPS keeps only the pixels of the image drawn
 // last on a spot, so a cutout can show parts of others; the page cuts it to the picture's corners. The rest, which
-// CDS has no HiPS of or draws another picture over, carry `tiles`: this site's own copy (see tiles.js).
+// CDS has no HiPS of or draws another picture over, carry `tiles`: this site's own copy (see tiles.js). The Event
+// Horizon Telescope's carry a `file`: they show something less than a millionth of a degree across, a mere point
+// here, so they are shown as they are and not placed on the sky.
 
 /**
  * The telescopes whose pictures the page can show, in the order Explore offers them: where their list is,
@@ -41,6 +44,17 @@ export const TELESCOPES = [
       + 'cut to this image’s own corners.',
     pageName: 'NOIRLab',
     page: (p) => `https://noirlab.edu/public/images/${encodeURIComponent(p.image)}/`,
+  },
+  {
+    kind: 'eht',
+    name: 'EHT',
+    article: 'an',
+    fullName: 'Event Horizon Telescope',
+    label: 'Black holes (Event Horizon Telescope)',
+    hips: null,
+    data: 'data/sky/eht.json',
+    credit: 'EHT Collaboration',
+    page: (p) => p.page,
   },
 ];
 export const PICTURE_SIZE_PX = 1200;
@@ -77,6 +91,12 @@ export async function loadPictures(telescope) {
       published: p.published ?? '',
       credit: p.credit ?? im.credit ?? telescope.credit,
       tiles: p.tiles ?? im.tiles ?? null,
+      // Only the Event Horizon Telescope's: the picture itself, what kind it is ('seen', 'modelled' or 'simulated'),
+      // the page it was published on and what it shows, in a sentence or two.
+      file: p.file ?? null,
+      kind: p.kind ?? 'seen',
+      page: p.page ?? null,
+      note: p.note ?? '',
     })),
   }));
   return { images, byId: new Map(images.map((im) => [im.id, im])) };

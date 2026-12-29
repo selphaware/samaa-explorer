@@ -10,6 +10,8 @@ import { loadSatellites, createSatelliteSky, observerAt, zenithAt } from './sate
 import { drawCraft, drawSmall, typeOf, SAT_STYLE } from './skymap.js';
 
 const PHOTOS = 'data/sky/photos.json';
+const IMAGE_NAMES = { webb: 'Webb image', rubin: 'Rubin image', eht: 'Event Horizon Telescope image' };
+const IMAGE_WORDS = { webb: 'webb image', rubin: 'rubin image', eht: 'black hole image EHT Event Horizon Telescope' };
 const STORAGE_LAYERS = 'samaa.layers'; // the legends switched off, comma-separated
 const STORAGE_FROM = 'samaa.from'; // where the sky is seen from: 'centre', or { lat, lon } for a shared location
 const LONDON = { lat: 51.5074, lon: -0.1278, name: 'London' };
@@ -853,8 +855,8 @@ export function createObjects(els, skymap, callbacks) {
     }
     for (const p of presets) put(p.label, [p.main_id], p.category, { preset: p.id, type: `targets:${p.category}`, where: spot(p) }, 2.5);
     for (const im of images) {
-      // Also found by "Webb" or "Rubin" and by the titles of its pictures ("IRS 3 Field").
-      put(im.name, [`${im.telescope} image`, ...im.pictures.map((p) => p.title)], im.telescope === 'webb' ? 'Webb image' : 'Rubin image',
+      // Also found by "Webb", "Rubin" or "black hole" and by the titles of its pictures ("IRS 3 Field").
+      put(im.name, [IMAGE_WORDS[im.telescope], ...im.pictures.map((p) => p.title)], IMAGE_NAMES[im.telescope],
         { image: im.id, type: `telescopes:${im.telescope}`, where: spot(im) }, im.named ? 2 : 0);
     }
     for (const s of stars) put(s.name, s.planets.map((p) => p.name), [kindText(s), farText(s)].filter(Boolean).join(' · '), { item: s }, 1.5);

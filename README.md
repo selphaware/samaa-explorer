@@ -214,6 +214,33 @@ as a HiPS at CDS, so hips2fits cannot cut them. The only Roman sets in the CDS r
 *simulated* skies (OpenUniverse 2024, Roman data challenges), which this page will not show as real
 images. Roman can be added the same way once CDS publishes a real Roman HiPS.
 
+## Black holes (Event Horizon Telescope)
+
+The Event Horizon Telescope (EHT) has pictured eight objects: the black holes M87* and Sagittarius A*, and the starts of
+the jets of Centaurus A, 3C 279, 3C 84, J1924−2914, NRAO 530 and OJ 287. The map marks them with an orange ring, the
+list has them under **Black holes**, and the switch above the picture gains an **EHT image** button. Explore shows
+the picture first when the field is centred on the object and holds no Webb or Rubin image; in a field that merely
+takes it in, the survey stays first.
+
+They are less than a millionth of a degree across, so they are not placed on the sky: the page shows each picture as it
+is, without scale or crosshair, and says in a sentence or two what it shows. Not all of them are pictures the
+telescope took, and the page never leaves that open. The menu groups them, and the caption and the alt text say it:
+
+| `kind` | Shown as |
+|---|---|
+| `seen` | What the telescope saw: made from its own data |
+| `modelled` | A model fitted to the telescope's data, not a full picture (3C 84) |
+| `simulated` | A computer simulation, not a photograph (the four GRMHD panels of M87*) |
+
+The originals come from the papers and from ESO's image pages, all under CC BY 4.0. `tools/eht/pictures.csv` lists each
+picture's source file with its SHA-256, the part cut out of it, its credit and its text; `tools/build_eht_data.py` cuts
+the JPEGs in `app/img/eht/` (1.3 MB in all, published with the site) and writes `app/data/sky/eht.json`:
+
+```
+python tools/build_eht_data.py --cut FOLDER    # originals in FOLDER; needs Pillow and pdfimages (poppler)
+python tools/build_eht_data.py                 # only the JSON, after a change of text
+```
+
 ## Planets, moons, spacecraft and other stars' planets
 
 The same sky map shows what moves. Each kind of object has its own legend under the map, with a switch that
